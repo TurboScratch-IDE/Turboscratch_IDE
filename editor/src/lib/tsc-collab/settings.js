@@ -110,12 +110,12 @@ const makeRoomCode = () => {
 };
 
 /**
- * The page an invite link opens: this page, or inside the desktop app the
- * website's editor, because friends can't open the app's own tsc-app://
- * address (and may not have the app at all).
+ * The website's editor page: the one the desktop app was built with
+ * (TSC_WEBSITE_URL), or the normal website. Never anything but a normal
+ * http(s) web address, so links made from it always open for friends.
+ * @returns {URL} a fresh URL object, safe to change
  */
-const inviteLinkBase = () => {
-    if (!isDesktopApp()) return new URL(location.href);
+const websiteEditorUrl = () => {
     try {
         const url = new URL(process.env.TSC_WEBSITE_URL || DEFAULT_WEBSITE_URL);
         if (url.protocol === 'https:' || url.protocol === 'http:') return url;
@@ -124,6 +124,14 @@ const inviteLinkBase = () => {
     }
     return new URL(DEFAULT_WEBSITE_URL);
 };
+
+/**
+ * The page an invite link opens: this page, or inside the desktop app the
+ * website's editor, because friends can't open the app's own tsc-app://
+ * address (and may not have the app at all).
+ * Community share links (lib/tsc-community/share-links.js) use the same rule.
+ */
+const inviteLinkBase = () => (isDesktopApp() ? websiteEditorUrl() : new URL(location.href));
 
 const makeInviteLink = (room, serverUrl) => {
     const url = inviteLinkBase();
@@ -165,6 +173,8 @@ export {
     defaultServerUrl,
     serverHttpUrl,
     makeRoomCode,
+    inviteLinkBase,
     makeInviteLink,
-    readInviteFromUrl
+    readInviteFromUrl,
+    websiteEditorUrl
 };

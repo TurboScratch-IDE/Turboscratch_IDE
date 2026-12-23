@@ -26,7 +26,8 @@ import {
     closeBackdropLibrary,
     closeTelemetryModal,
     openExtensionLibrary,
-    openCollabModal
+    openCollabModal,
+    openCommunityModal
 } from '../reducers/modals';
 
 import FontLoaderHOC from '../lib/font-loader-hoc.jsx';
@@ -46,6 +47,7 @@ import TWFullScreenResizerHOC from '../lib/tw-fullscreen-resizer-hoc.jsx';
 import TWThemeManagerHOC from './tw-theme-manager-hoc.jsx';
 import {getCollabSession} from '../lib/tsc-collab/session';
 import {readInviteFromUrl} from '../lib/tsc-collab/settings';
+import {prepareShareLink} from '../lib/tsc-community/store';
 
 const {RequestMetadata, setMetadata, unsetMetadata} = storage.scratchFetch;
 
@@ -58,6 +60,11 @@ const setProjectIdMetadata = projectId => {
         unsetMetadata(RequestMetadata.ProjectId);
     }
 };
+
+// A share link is only followed once per page. Changing the language builds
+// this whole component again, and following the link a second time would
+// replace what the person has made since then.
+let shareLinkHandled = false;
 
 class GUI extends React.Component {
     componentDidMount () {
@@ -72,7 +79,11 @@ class GUI extends React.Component {
             getCollabSession().attachVM(this.props.vm);
             if (!this.props.isPlayerOnly && readInviteFromUrl()) {
                 this.props.onOpenCollabModal();
+            } else if (!shareLinkHandled && prepareShareLink()) {
+                // A community share link (?tsc_user=, ?tsc_project=). Invites win.
+                this.props.onOpenCommunityModal();
             }
+            shareLinkHandled = true;
         }
     }
     componentDidUpdate (prevProps) {
@@ -117,6 +128,7 @@ class GUI extends React.Component {
             onUpdateProjectId,
             onVmInit,
             onOpenCollabModal,
+            onOpenCommunityModal,
             projectHost,
             projectId,
             /* eslint-enable no-unused-vars */
@@ -159,6 +171,7 @@ GUI.propTypes = {
     onUpdateProjectId: PropTypes.func,
     onVmInit: PropTypes.func,
     onOpenCollabModal: PropTypes.func,
+    onOpenCommunityModal: PropTypes.func,
     projectHost: PropTypes.string,
     projectId: PropTypes.oneOfType([PropTypes.string, PropTypes.number]),
     telemetryModalVisible: PropTypes.bool,
@@ -221,7 +234,8 @@ const mapDispatchToProps = dispatch => ({
     onRequestCloseBackdropLibrary: () => dispatch(closeBackdropLibrary()),
     onRequestCloseCostumeLibrary: () => dispatch(closeCostumeLibrary()),
     onRequestCloseTelemetryModal: () => dispatch(closeTelemetryModal()),
-    onOpenCollabModal: () => dispatch(openCollabModal())
+    onOpenCollabModal: () => dispatch(openCollabModal()),
+    onOpenCommunityModal: () => dispatch(openCommunityModal())
 });
 
 const ConnectedGUI = injectIntl(connect(

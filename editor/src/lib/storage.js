@@ -1,6 +1,7 @@
 import ScratchStorage from '@turbowarp/scratch-storage';
 
 import defaultProject from './default-project';
+import {getTscLibraryAssets} from './libraries/tsc-library-assets';
 
 /**
  * Wrapper for ScratchStorage which adds default web sources.
@@ -10,6 +11,7 @@ class Storage extends ScratchStorage {
     constructor () {
         super();
         this.cacheDefaultProject();
+        this.cacheTscLibrary();
     }
     addOfficialScratchWebStores () {
         this.addWebStore(
@@ -75,6 +77,18 @@ class Storage extends ScratchStorage {
     cacheDefaultProject () {
         const defaultProjectAssets = defaultProject(this.translator);
         defaultProjectAssets.forEach(asset => this.builtinHelper._store(
+            this.AssetType[asset.assetType],
+            this.DataFormat[asset.dataFormat],
+            asset.data,
+            asset.id
+        ));
+    }
+    cacheTscLibrary () {
+        // TurboScratch IDE: our own library items (the platypus) are not on Scratch's asset
+        // server, so their files come with the editor. Kept separate from the default project
+        // because a custom override-default-project.sb3 skips those assets, and the library
+        // must still work then.
+        getTscLibraryAssets().forEach(asset => this.builtinHelper._store(
             this.AssetType[asset.assetType],
             this.DataFormat[asset.dataFormat],
             asset.data,

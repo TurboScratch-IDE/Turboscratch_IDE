@@ -25,6 +25,12 @@ const MAX_TITLE = 100;
 const MAX_STUDIO_TITLE = 60;
 const MAX_DESCRIPTION = 2000;
 const PAGE_SIZE = 40;
+// Finding people: nicknames that start with what was typed.
+const MIN_SEARCH = 2;
+const MAX_SEARCH_RESULTS = 20;
+// Only these characters can be in a nickname, so text with anything else
+// can't match anybody.
+const SEARCH_RE = /^[A-Za-z0-9_-]+$/;
 
 class HttpError extends Error {
     constructor (status, message) {
@@ -115,6 +121,11 @@ const createCommunityApi = ({db, log}) => {
     const postLimiter = new auth.RateLimiter(30, 60 * 60 * 1000);
     const actionLimiter = new auth.RateLimiter(300, 10 * 60 * 1000);
     const downloadLimiter = new auth.RateLimiter(300, 10 * 60 * 1000);
+    // Looking for people, per address. Generous, because typing a name sends
+    // a few searches and a whole class can share one address, but it stops a
+    // script from hammering the database.
+    const searchLimiter = new auth.RateLimiter(
+        Number(process.env.USER_SEARCHES_PER_10_MIN_PER_IP) || 600, 10 * 60 * 1000);
 
     const routes = [];
     const route = (method, pattern, handler, options = {}) => {
@@ -285,6 +296,34 @@ const createCommunityApi = ({db, log}) => {
 
     route('GET', /^\/api\/me$/, ({me}) => [200, {user: {nickname: me.nickname, createdAt: me.created_at}}],
         {signedIn: true});
+
+    // GET /api/users?search=ab: up to 20 people whose nickname starts with
+    // "ab" (capitals don't matter), the exact nickname first. Public, like
+    // profiles, so people can find each other without signing in. Only people
+    // who posted a project are suggested, so nobody can collect everyone's
+    // nicknames; someone who posted nothing needs their exact nickname.
+    route('GET', /^\/api\/users$/, async ({req, url}) => {
+        if (!searchLimiter.hit(clientIp(req))) {
+            throw new HttpError(429, 'Too many searches. Wait a minute and try again');
+        }
+        const text = (url.searchParams.get('search') || '').trim();
+        if (text.length < MIN_SEARCH) throw new HttpError(400, `Type at least ${MIN_SEARCH} letters to search`);
+        if (text.length > 20 || !SEARCH_RE.test(text)) return [200, {users: []}];
+        const lower = text.toLowerCase();
+        // "_" is a wildcard in LIKE (any one character), so it's escaped to
+        // mean just "_". "!" as the escape character, because backslashes in
+        // SQL strings work differently in SQLite and PostgreSQL.
+        const pattern = `${lower.replace(/[!%_]/g, '!$&')}%`;
+        const rows = await db.all(`SELECT u.nickname,
+            (SELECT COUNT(*) FROM projects p WHERE p.owner_id = u.id) AS project_count
+            FROM users u WHERE u.nickname_lower LIKE ? ESCAPE '!'
+            AND (u.nickname_lower = ? OR EXISTS (SELECT 1 FROM projects q WHERE q.owner_id = u.id))
+            ORDER BY CASE WHEN u.nickname_lower = ? THEN 0 ELSE 1 END, u.nickname_lower
+            LIMIT ?`, [pattern, lower, lower, MAX_SEARCH_RESULTS]);
+        return [200, {
+            users: rows.map(row => ({nickname: row.nickname, projectCount: Number(row.project_count)}))
+        }];
+    });
 
     route('GET', /^\/api\/users\/([A-Za-z0-9_-]+)$/, async ({params}) => {
         const user = await requireUser(params[0]);

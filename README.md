@@ -105,12 +105,16 @@ server in; to use another one, set it first, e.g.
 
 ### Making a release
 
+The first time only: the Android app needs a signing key, stored as 4 GitHub
+secrets. See [android/README.md](android/README.md). Without them a tag makes
+no release at all, also not for Windows and Mac.
+
 1. In `desktop/`, run `npm version 1.0.1 --no-git-tag-version` (it changes the
    version in `package.json` and `package-lock.json`). Commit and push it.
 2. Push a tag with the same version: `git tag v1.0.1`, then
    `git push origin v1.0.1`.
 3. GitHub Actions (`.github/workflows/desktop.yml`) builds the editor, the two
-   Mac .dmg files and the Windows installer, and makes a release for the tag
+   Mac .dmg files, the Windows installer and the Android app, and makes a release for the tag
    with them (about 20 minutes). The download links above then get the new
    version. You can edit the release text on GitHub afterwards to say what's
    new.
@@ -118,8 +122,8 @@ server in; to use another one, set it first, e.g.
 - If the tag and the version don't match, the workflow stops straight away.
 - A tag with a dash, like `v1.1.0-beta.1`, makes a pre-release: the download
   links stay on the last normal release, so you can test it first.
-- **Actions → Desktop app → Run workflow** only builds the installers (download
-  them from the run's page). It doesn't make a release.
+- **Actions → Desktop and Android apps → Run workflow** only builds the
+  installers (download them from the run's page). It doesn't make a release.
 
 ### Servers and the app
 
@@ -192,11 +196,18 @@ back.
 Click **Sign in** (top right) to create an account with a **nickname and a
 password**. With an account you can:
 
-- **Post** your project so everyone on the server can find and open it
-  (**Explore**), and later save new versions of it.
+- **Post** your project so everyone on the server can find and open it, and
+  later save new versions of it.
 - **Add friends** by nickname; they accept or decline your request.
 - **Make studios**: shared collections of projects. The owner invites people by
   nickname, members add their projects, and the owner can remove members.
+
+**Explore** (in the menu bar) shows the projects people posted. Nobody needs an
+account to look around and open projects. In **Find a person**, type the start
+of a nickname to see that person's projects (people who haven't posted anything
+are only found by their whole nickname). **Copy link** on a person or a project
+gives you a link to send to friends: a project link opens the project in the
+editor right away.
 
 Passwords are never stored: the server keeps only a salted scrypt hash. Sign-in
 attempts are rate-limited. There's no email, so a forgotten password can't be
@@ -291,10 +302,24 @@ Earlier versions had an AI helper called Ada next to the console. The editor no
 longer has her, so a server doesn't need an AI key. Her server side is still in
 `collab-server/ai/` and stays switched off without one.
 
+## Our own blocks and platypus
+
+- **create clone of [ ] with costume [ ] at x: ( ) y: ( )** (Control): makes a
+  clone and gives it a costume and a place at once, so its "when I start as a
+  clone" scripts already see them. The costume can be a name or a number.
+  Projects that use this block only open in TurboScratch IDE.
+- New projects start with our platypus. It has two costumes and its own sound,
+  and it's the first item in the sprite, costume and sound libraries. It's
+  built in, so it also works offline. `node scripts/make-platypus-sound.js` in
+  `editor/` makes the sound again.
+
 ## Folders
 
 | Folder | What's inside |
 | --- | --- |
+| `editor/src/lib/tsc-blocks/` | Our own blocks |
+| `editor/src/lib/tsc-community/`, `editor/src/components/tsc-community/` | Accounts, Explore, share links, friends and studios |
+| `android/` | The Android app: opens the website's editor full screen through Chrome |
 | `editor/` | The editor: TurboWarp's `scratch-gui` plus TurboScratch changes |
 | `editor/src/lib/tsc-collab/` | Collaboration engine (session, VM sync, ID-preserving project export) |
 | `editor/src/components/tsc-collab/` | Collaborate dialog and menu-bar button |

@@ -4,6 +4,7 @@ import React from 'react';
 import {injectIntl, intlShape, defineMessages} from 'react-intl';
 
 import LibraryItemComponent from '../components/library-item/library-item.jsx';
+import {getTscLibraryIconURL} from '../lib/libraries/tsc-library-assets';
 
 const messages = defineMessages({
     incompatible: {
@@ -138,8 +139,11 @@ class LibraryItem extends React.PureComponent {
     }
     render () {
         const iconMd5 = this.curIconMd5();
+        // TurboScratch IDE: our own items (the platypus) aren't on Scratch's asset server,
+        // so their thumbnails come from the copies bundled with the editor.
         const iconURL = iconMd5 ?
-            `https://cdn.assets.scratch.mit.edu/internalapi/asset/${iconMd5}/get/` :
+            (getTscLibraryIconURL(iconMd5) ||
+                `https://cdn.assets.scratch.mit.edu/internalapi/asset/${iconMd5}/get/`) :
             this.props.iconRawURL;
         return (
             <LibraryItemComponent

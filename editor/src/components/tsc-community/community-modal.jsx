@@ -1,10 +1,24 @@
 /* eslint-disable react/jsx-no-bind, react/prop-types, no-alert, valid-jsdoc */
 import classNames from 'classnames';
 import PropTypes from 'prop-types';
-import React, {useCallback, useEffect, useState} from 'react';
+import React, {useCallback, useContext, useEffect, useRef, useState} from 'react';
 import Modal from '../../containers/modal.jsx';
 import {api, getApiBase} from '../../lib/tsc-community/api';
-import {useAccount, signedIn, signOut, setAccountState, markCommunityLoad} from '../../lib/tsc-community/store';
+import {
+    useAccount,
+    signedIn,
+    signOut,
+    getAccountState,
+    setAccountState,
+    attachVM,
+    markCommunityLoad
+} from '../../lib/tsc-community/store';
+import {
+    forgetProjectLink,
+    isNickname,
+    makeProfileLink,
+    makeProjectLink
+} from '../../lib/tsc-community/share-links';
 import styles from './community-modal.css';
 
 const timeAgo = ms => {
@@ -76,7 +90,90 @@ const ErrorBox = ({error}) => (error ? <div className={styles.error}>{error}</di
 
 const Loading = () => <div className={styles.empty}>{'Loading…'}</div>;
 
-const ProjectCard = ({project, children, onAuthor}) => (
+// Shows a link in a box when copying it didn't work (see CopyLinkButton).
+const LinkBoxContext = React.createContext(() => {});
+
+/**
+ * "Copy link": puts a share link on the clipboard. Copying can be blocked,
+ * or missing on older browsers, and a prompt() box can't help then: the
+ * desktop app has no real one. So the dialog shows the link in a box instead.
+ */
+const CopyLinkButton = ({link, title}) => {
+    const showLinkBox = useContext(LinkBoxContext);
+    const [copied, setCopied] = useState(false);
+    const timer = useRef(null);
+    const mounted = useRef(true);
+    useEffect(() => () => {
+        mounted.current = false;
+        clearTimeout(timer.current);
+    }, []);
+    if (!link) return null;
+    const copy = () => {
+        const done = () => {
+            if (!mounted.current) return;
+            showLinkBox(null);
+            setCopied(true);
+            clearTimeout(timer.current);
+            timer.current = setTimeout(() => setCopied(false), 1500);
+        };
+        const showBox = () => {
+            if (mounted.current) showLinkBox(link);
+        };
+        try {
+            navigator.clipboard.writeText(link).then(done, showBox);
+        } catch (e) {
+            showBox();
+        }
+    };
+    return (
+        <button
+            type="button"
+            className={styles.secondaryButton}
+            title={title}
+            onClick={copy}
+        >
+            {copied ? 'Copied!' : 'Copy link'}
+        </button>
+    );
+};
+
+/** The link that couldn't be copied, selected, so copying it is one key press. */
+const LinkBox = ({link, onClose}) => {
+    const box = useRef(null);
+    useEffect(() => {
+        if (link && box.current) {
+            box.current.focus();
+            box.current.select();
+        }
+    }, [link]);
+    if (!link) return null;
+    return (
+        <div className={styles.linkBox}>
+            <div className={styles.row}>
+                <input
+                    className={styles.input}
+                    ref={box}
+                    value={link}
+                    aria-label="Link to copy"
+                    readOnly
+                    spellCheck={false}
+                    onFocus={e => e.target.select()}
+                />
+                <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    onClick={onClose}
+                >
+                    {'Done'}
+                </button>
+            </div>
+            <p className={styles.hint}>{'Copying didn\'t work. Copy the link from this box instead.'}</p>
+        </div>
+    );
+};
+
+/** A posted project in a list, with "Open", "Copy link" and any other buttons. */
+const ProjectCard = ({project, children, onAuthor, onOpen}) => (
     <li className={styles.card}>
         <div className={styles.cardMain}>
             <div className={styles.cardTitle}>{project.title}</div>
@@ -96,9 +193,225 @@ const ProjectCard = ({project, children, onAuthor}) => (
             </div>
             {project.description && <div className={styles.cardDescription}>{project.description}</div>}
         </div>
-        <div className={styles.cardActions}>{children}</div>
+        <div className={styles.cardActions}>
+            {onOpen && (
+                <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    onClick={() => onOpen(project)}
+                >
+                    {'Open'}
+                </button>
+            )}
+            <CopyLinkButton
+                link={makeProjectLink(project.id)}
+                title="Copy a link that opens this project"
+            />
+            {children}
+        </div>
     </li>
 );
+
+const projectCountText = count => {
+    if (!count) return 'no projects yet';
+    return count === 1 ? '1 project' : `${count} projects`;
+};
+
+// Wait this long after the last key press before searching, so typing a
+// name sends a search or two instead of one per letter.
+const SEARCH_DELAY_MS = 300;
+const MIN_SEARCH = 2;
+
+/**
+ * "Find a person": suggests people while you type. Older servers can't
+ * search (they answer 404): then Enter looks up the exact nickname instead.
+ */
+const FindPerson = ({text, onTextChange, onProfile}) => {
+    // What the server found, and for which text.
+    const [results, setResults] = useState({query: '', users: []});
+    // The suggestion picked with the arrow keys (-1: none).
+    const [active, setActive] = useState(-1);
+    const [problem, setProblem] = useState(null);
+    const [canSearch, setCanSearch] = useState(true);
+    const [busy, setBusy] = useState(false);
+    // Searches done already, so going back and forth doesn't ask again.
+    const found = useRef(new Map());
+    // Only the answer to the newest search (or lookup) is used.
+    const latest = useRef(0);
+
+    const query = text.trim();
+    const lowerQuery = query.toLowerCase();
+    const typable = /^[A-Za-z0-9_-]*$/.test(query);
+
+    useEffect(() => {
+        const ticket = ++latest.current;
+        setActive(-1);
+        // Typing on gives up on a lookup that's still on its way.
+        setBusy(false);
+        if (!canSearch || !typable || query.length < MIN_SEARCH) return () => {};
+        const key = query.toLowerCase();
+        if (found.current.has(key)) {
+            setResults({query, users: found.current.get(key)});
+            return () => {};
+        }
+        const timer = setTimeout(() => {
+            api.searchUsers(query).then(({users}) => {
+                found.current.set(key, users);
+                if (ticket !== latest.current) return;
+                setResults({query, users});
+                setProblem(null);
+            }, e => {
+                if (ticket !== latest.current) return;
+                if (e.status === 404) {
+                    setCanSearch(false);
+                } else {
+                    setProblem(e.message);
+                }
+            });
+        }, SEARCH_DELAY_MS);
+        return () => clearTimeout(timer);
+    }, [query, canSearch]);
+    // Answers that arrive after the dialog closed are ignored.
+    useEffect(() => () => {
+        latest.current++;
+    }, []);
+
+    // While a new search is on its way, the last answer still helps: people
+    // in it whose nickname starts with the longer text are right for it too.
+    const lastQuery = results.query.toLowerCase();
+    const shown = query.length >= MIN_SEARCH && lastQuery.length >= MIN_SEARCH && lowerQuery.startsWith(lastQuery) ?
+        results.users.filter(user => user.nickname.toLowerCase().startsWith(lowerQuery)) :
+        [];
+    const fresh = results.query === query;
+
+    const choose = nickname => {
+        latest.current++;
+        setProblem(null);
+        onProfile(nickname);
+    };
+
+    const submit = e => {
+        e.preventDefault();
+        if (active >= 0 && shown[active]) return choose(shown[active].nickname);
+        const exact = shown.find(user => user.nickname.toLowerCase() === lowerQuery);
+        if (exact) return choose(exact.nickname);
+        if (fresh && shown.length === 1) return choose(shown[0].nickname);
+        if (!isNickname(query)) {
+            setProblem(typable ?
+                'Type the whole nickname (at least 3 letters), or pick someone from the list.' :
+                'Nicknames only have letters, numbers, - and _.');
+            return null;
+        }
+        // Exactly this nickname: works on every server, also older ones
+        // that can't search.
+        const ticket = ++latest.current;
+        setBusy(true);
+        setProblem(null);
+        api.user(query).then(data => {
+            if (ticket !== latest.current) return;
+            setBusy(false);
+            choose(data.user.nickname);
+        }, err => {
+            if (ticket !== latest.current) return;
+            setBusy(false);
+            setProblem(err.message);
+        });
+        return null;
+    };
+
+    const handleKeyDown = e => {
+        if (e.key === 'ArrowDown' && shown.length) {
+            e.preventDefault();
+            setActive(i => (i + 1 >= shown.length ? 0 : i + 1));
+        } else if (e.key === 'ArrowUp' && shown.length) {
+            e.preventDefault();
+            setActive(i => (i <= 0 ? shown.length - 1 : i - 1));
+        } else if (e.key === 'Escape' && text) {
+            // Empties the box; only a second Escape closes the dialog.
+            e.stopPropagation();
+            onTextChange('');
+        }
+    };
+
+    let hint = null;
+    if (!typable) {
+        hint = 'Nicknames only have letters, numbers, - and _.';
+    } else if (!canSearch) {
+        hint = 'This server can\'t suggest names yet. Type the whole nickname and press Enter.';
+    } else if (query.length >= MIN_SEARCH && fresh && shown.length === 0) {
+        hint = `Nobody with posted projects starts with "${query}". If you know the whole nickname, press Find.`;
+    } else if (query.length >= MIN_SEARCH && !fresh && shown.length === 0 && !problem) {
+        hint = 'Looking…';
+    }
+
+    return (
+        <form
+            className={styles.findPerson}
+            role="search"
+            onSubmit={submit}
+        >
+            <label
+                className={styles.label}
+                htmlFor="tsc-find-person"
+            >
+                {'Find a person'}
+            </label>
+            <div className={styles.row}>
+                <input
+                    id="tsc-find-person"
+                    className={styles.input}
+                    value={text}
+                    maxLength={20}
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder="Type a nickname"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={shown.length > 0}
+                    aria-controls="tsc-find-person-results"
+                    aria-activedescendant={active >= 0 && shown[active] ? `tsc-find-person-${active}` : null}
+                    onChange={e => onTextChange(e.target.value.replace(/\s/g, ''))}
+                    onKeyDown={handleKeyDown}
+                />
+                <button
+                    type="submit"
+                    className={styles.secondaryButton}
+                    disabled={busy || !query}
+                >
+                    {busy ? 'Looking…' : 'Find'}
+                </button>
+            </div>
+            <ErrorBox error={problem} />
+            {hint && <p className={styles.searchHint}>{hint}</p>}
+            {shown.length > 0 && (
+                <ul
+                    id="tsc-find-person-results"
+                    className={styles.suggestions}
+                    role="listbox"
+                    aria-label="People"
+                >
+                    {shown.map((user, i) => (
+                        <li
+                            key={user.nickname}
+                            id={`tsc-find-person-${i}`}
+                            className={classNames(styles.person, styles.suggestion, {
+                                [styles.suggestionActive]: i === active
+                            })}
+                            role="option"
+                            aria-selected={i === active}
+                            onClick={() => choose(user.nickname)}
+                        >
+                            <Avatar name={user.nickname} />
+                            <span className={styles.personName}>{user.nickname}</span>
+                            <span className={styles.spacer} />
+                            <span className={styles.cardMeta}>{projectCountText(user.projectCount)}</span>
+                        </li>
+                    ))}
+                </ul>
+            )}
+        </form>
+    );
+};
 
 // ---- pages ------------------------------------------------------------------
 
@@ -198,7 +511,7 @@ const SignIn = ({startMode, onModeChange}) => {
     );
 };
 
-const Explore = ({onOpen, onAuthor}) => {
+const Explore = ({me, searchText, onSearchTextChange, onOpen, onAuthor}) => {
     const [extra, setExtra] = useState([]);
     const [more, setMore] = useState(true);
     const first = useLoad(() => api.projects(0), []);
@@ -210,6 +523,17 @@ const Explore = ({onOpen, onAuthor}) => {
     return (
         <div>
             <h2 className={styles.heading}>{'Explore'}</h2>
+            {!me && (
+                <p className={styles.muted}>
+                    {'Anyone can look around and open projects. Sign in to post your own.'}
+                </p>
+            )}
+            <FindPerson
+                text={searchText}
+                onTextChange={onSearchTextChange}
+                onProfile={onAuthor}
+            />
+            <div className={styles.label}>{'Latest projects'}</div>
             <ErrorBox error={first.error} />
             {first.loading && !first.data && <Loading />}
             {first.data && projects.length === 0 && (
@@ -221,15 +545,8 @@ const Explore = ({onOpen, onAuthor}) => {
                         key={project.id}
                         project={project}
                         onAuthor={onAuthor}
-                    >
-                        <button
-                            type="button"
-                            className={styles.secondaryButton}
-                            onClick={() => onOpen(project)}
-                        >
-                            {'Open'}
-                        </button>
-                    </ProjectCard>
+                        onOpen={onOpen}
+                    />
                 ))}
             </ul>
             {first.data && projects.length >= 40 && more && (
@@ -267,14 +584,8 @@ const MyProjects = ({me, onOpen}) => {
                     <ProjectCard
                         key={project.id}
                         project={project}
+                        onOpen={onOpen}
                     >
-                        <button
-                            type="button"
-                            className={styles.secondaryButton}
-                            onClick={() => onOpen(project)}
-                        >
-                            {'Open'}
-                        </button>
                         <button
                             type="button"
                             className={styles.dangerButton}
@@ -677,14 +988,8 @@ const Studio = ({id, me, onOpen, onBack, onProfile}) => {
                         key={project.id}
                         project={project}
                         onAuthor={onProfile}
+                        onOpen={onOpen}
                     >
-                        <button
-                            type="button"
-                            className={styles.secondaryButton}
-                            onClick={() => onOpen(project)}
-                        >
-                            {'Open'}
-                        </button>
                         {(isOwner || project.addedBy === me.nickname) && (
                             <button
                                 type="button"
@@ -837,6 +1142,8 @@ const Profile = ({nickname, me, onOpen, onBack}) => {
     const profile = useLoad(() => api.user(nickname), [nickname]);
     const [notice, setNotice] = useState(null);
     const {error, run} = useAction();
+    // A link or search can have other capitals than the real nickname.
+    const name = profile.data ? profile.data.user.nickname : nickname;
     return (
         <div>
             <button
@@ -847,14 +1154,20 @@ const Profile = ({nickname, me, onOpen, onBack}) => {
                 {'← Back'}
             </button>
             <div className={styles.profileHeader}>
-                <Avatar name={nickname} />
-                <h2 className={styles.heading}>{nickname}</h2>
+                <Avatar name={name} />
+                <h2 className={styles.heading}>{name}</h2>
                 <span className={styles.spacer} />
-                {me && me.nickname.toLowerCase() !== nickname.toLowerCase() && (
+                {profile.data && (
+                    <CopyLinkButton
+                        link={makeProfileLink(name)}
+                        title="Copy a link to this profile"
+                    />
+                )}
+                {me && profile.data && me.nickname.toLowerCase() !== name.toLowerCase() && (
                     <button
                         type="button"
                         className={styles.primaryButton}
-                        onClick={() => run(() => api.addFriend(nickname), result => setNotice(
+                        onClick={() => run(() => api.addFriend(name), result => setNotice(
                             result.status === 'friends' ? 'You\'re friends!' : 'Friend request sent!'
                         ))}
                     >
@@ -875,15 +1188,8 @@ const Profile = ({nickname, me, onOpen, onBack}) => {
                     <ProjectCard
                         key={project.id}
                         project={project}
-                    >
-                        <button
-                            type="button"
-                            className={styles.secondaryButton}
-                            onClick={() => onOpen(project)}
-                        >
-                            {'Open'}
-                        </button>
-                    </ProjectCard>
+                        onOpen={onOpen}
+                    />
                 ))}
             </ul>
             {profile.data && profile.data.projects.length === 0 && (
@@ -903,15 +1209,69 @@ const NAV = [
     {id: 'studios', label: 'Studios', account: true}
 ];
 
-const CommunityModal = ({vm, projectTitle, onClose, onSetProjectTitle}) => {
+const CommunityModal = ({vm, projectTitle, projectReady, otherProjectOpen, onClose, onSetProjectTitle}) => {
     const account = useAccount();
     const [view, setView] = useState(account.view || 'explore');
     const [studioId, setStudioId] = useState(null);
-    const [profile, setProfile] = useState(null);
-    const [openError, setOpenError] = useState(null);
+    // A share link (?tsc_user=) opens the dialog on someone's profile.
+    const [profile, setProfile] = useState(account.profile || null);
+    const [openError, setOpenError] = useState(account.linkProblem || null);
     const [opening, setOpening] = useState(false);
+    // Kept here, so going back from a profile still shows the search.
+    const [searchText, setSearchText] = useState('');
+    // A link that couldn't be copied, shown in a box (see CopyLinkButton).
+    const [linkBox, setLinkBox] = useState(null);
+    const mounted = useRef(true);
     const me = account.user;
     const serverReady = !!getApiBase();
+    const sharedProjectId = account.sharedProjectId;
+
+    useEffect(() => {
+        // A share link's profile and message were shown: not again next time.
+        if (account.profile || account.linkProblem) setAccountState({profile: null, linkProblem: null});
+        return () => {
+            mounted.current = false;
+            // Closed before a shared project could open: it must not open
+            // later, by surprise, over someone's work.
+            if (getAccountState().sharedProjectId) setAccountState({sharedProjectId: null});
+        };
+    }, []);
+
+    /**
+     * Downloads a posted project and puts it in the editor, replacing what's there.
+     * Closing the dialog while it downloads cancels it: by then the person may
+     * be building something, and it must not be replaced by surprise.
+     * @returns {Promise<boolean>} whether the project was opened
+     */
+    const loadIntoEditor = async project => {
+        const data = await api.projectFile(project.id);
+        if (!mounted.current) return false;
+        // Usually done by the menu bar, which the player page doesn't have.
+        attachVM(vm);
+        vm.stopAll();
+        markCommunityLoad();
+        try {
+            await vm.loadProject(data);
+        } catch (e) {
+            markCommunityLoad(false);
+            throw e;
+        }
+        // On the player page nothing runs until the green flag, so the stage
+        // would keep showing the old project (TurboWarp's own loader does this too).
+        // Later, because the renderer can load costumes a moment after.
+        setTimeout(() => {
+            if (vm.renderer) vm.renderer.draw();
+        });
+        onSetProjectTitle(project.title);
+        // Read now: signing in may have finished while it downloaded.
+        const user = getAccountState().user;
+        setAccountState({
+            openProject: user && project.author === user.nickname ?
+                {id: project.id, title: project.title, description: project.description} :
+                null
+        });
+        return true;
+    };
 
     const openProject = async project => {
         if (!window.confirm(`Open "${project.title}"? Your current project will be replaced, ` +
@@ -919,33 +1279,57 @@ const CommunityModal = ({vm, projectTitle, onClose, onSetProjectTitle}) => {
         setOpening(true);
         setOpenError(null);
         try {
-            const data = await api.projectFile(project.id);
-            vm.stopAll();
-            markCommunityLoad();
-            try {
-                await vm.loadProject(data);
-            } catch (e) {
-                markCommunityLoad(false);
-                throw e;
-            }
-            onSetProjectTitle(project.title);
-            setAccountState({
-                openProject: me && project.author === me.nickname ?
-                    {id: project.id, title: project.title, description: project.description} :
-                    null
-            });
-            onClose();
+            if (await loadIntoEditor(project)) onClose();
         } catch (e) {
-            setOpenError(`Couldn't open that project: ${e.message || e}`);
+            if (mounted.current) setOpenError(`Couldn't open that project: ${e.message || e}`);
         } finally {
-            setOpening(false);
+            if (mounted.current) setOpening(false);
         }
     };
+
+    // No "Are you sure?" here: the page was just opened with this link, so
+    // there's no work of their own to lose yet.
+    const openSharedProject = async id => {
+        setOpening(true);
+        setOpenError(null);
+        try {
+            const {project} = await api.project(id);
+            if (!mounted.current || !await loadIntoEditor(project)) return;
+            forgetProjectLink();
+            onClose();
+        } catch (e) {
+            if (mounted.current) {
+                setOpenError(e.status === 404 ?
+                    'That project isn\'t there anymore. Maybe the person who posted it deleted it.' :
+                    `Couldn't open the shared project: ${e.message || e}`);
+            }
+        } finally {
+            if (mounted.current) setOpening(false);
+        }
+    };
+
+    // A shared project (?tsc_project=) waits until the editor has finished
+    // loading its own first project: loading both at once could let the
+    // slower one win.
+    useEffect(() => {
+        if (!sharedProjectId || !projectReady) return;
+        setAccountState({sharedProjectId: null});
+        // Without a server, the dialog already says so.
+        if (!serverReady) return;
+        if (otherProjectOpen) {
+            // TurboWarp loaded a project from the address itself (like
+            // /123/editor): that one stays.
+            setOpenError('This page opened a different project, so the shared project wasn\'t opened.');
+            return;
+        }
+        openSharedProject(sharedProjectId);
+    }, [sharedProjectId, projectReady]);
 
     const go = next => {
         setView(next);
         setProfile(null);
         setStudioId(null);
+        setLinkBox(null);
     };
     const showProfile = nickname => {
         setProfile(nickname);
@@ -1009,6 +1393,9 @@ const CommunityModal = ({vm, projectTitle, onClose, onSetProjectTitle}) => {
     } else {
         body = (
             <Explore
+                me={me}
+                searchText={searchText}
+                onSearchTextChange={setSearchText}
                 onOpen={openProject}
                 onAuthor={showProfile}
             />
@@ -1077,9 +1464,17 @@ const CommunityModal = ({vm, projectTitle, onClose, onSetProjectTitle}) => {
                     )}
                 </nav>
                 <div className={styles.body}>
-                    {opening && <div className={styles.success}>{'Opening project…'}</div>}
+                    {(opening || (sharedProjectId && serverReady)) && (
+                        <div className={styles.success}>{'Opening project…'}</div>
+                    )}
                     <ErrorBox error={openError} />
-                    {body}
+                    <LinkBox
+                        link={linkBox}
+                        onClose={() => setLinkBox(null)}
+                    />
+                    <LinkBoxContext.Provider value={setLinkBox}>
+                        {body}
+                    </LinkBoxContext.Provider>
                 </div>
             </div>
         </Modal>
@@ -1089,6 +1484,10 @@ const CommunityModal = ({vm, projectTitle, onClose, onSetProjectTitle}) => {
 CommunityModal.propTypes = {
     onClose: PropTypes.func.isRequired,
     onSetProjectTitle: PropTypes.func.isRequired,
+    // A different project was loaded from the page address (by its number).
+    otherProjectOpen: PropTypes.bool,
+    // The editor finished loading its first project.
+    projectReady: PropTypes.bool,
     projectTitle: PropTypes.string,
     vm: PropTypes.object.isRequired
 };

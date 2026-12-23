@@ -1,17 +1,20 @@
-# Builds the TurboScratch IDE desktop app: the Mac .dmg files (Apple chip and
-# Intel) and the Windows installer.
+# Builds the TurboScratch IDE apps: the Mac .dmg files (Apple chip and Intel),
+# the Windows installer and the Android app (.apk, see android/README.md).
 #
 # - Push a tag like v1.0.0 (it must match "version" in desktop/package.json):
 #   the installers are built and a GitHub Release is made for that tag with
 #   them. A tag with a dash, like v1.1.0-beta.1, makes a pre-release, so the
 #   "latest" download links keep pointing to the last normal release.
-# - Run it by hand (Actions > Desktop app > Run workflow): only builds the
-#   installers, so you can download and test them from the run's page. No
-#   release is made.
+#   The Android app must be signed with the real key, so a tag push fails
+#   (and makes no release) if the 4 ANDROID_* secrets aren't set.
+# - Run it by hand (Actions > Desktop and Android apps > Run workflow): only
+#   builds the installers, so you can download and test them from the run's
+#   page. No release is made. Without the ANDROID_* secrets the Android app is
+#   a TEST build signed with a throwaway debug key.
 #
-# The installers aren't signed with a paid certificate, so the release notes
-# explain how to open them the first time.
-name: Desktop app
+# The desktop installers aren't signed with a paid certificate, so the release
+# notes explain how to open them the first time.
+name: Desktop and Android apps
 
 on:
   push:
@@ -246,9 +249,225 @@ jobs:
           retention-days: 14
           compression-level: 0
 
+  android:
+    name: Android app (.apk)
+    # Doesn't need the editor build: the app opens the website's editor in
+    # Chrome (a Trusted Web Activity made with Bubblewrap, see android/).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Only "true" or "false" here. The secret values go only to the steps
+      # that need them.
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      HAS_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD != '' }}
+      HAS_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS != '' }}
+      HAS_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD != '' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # A release must be signed with the real key: Android only installs an
+      # update signed with the same key as the installed app. A run started by
+      # hand without the key makes a TEST app signed with a throwaway key.
+      - name: Check the signing key
+        id: signing
+        run: |
+          missing=()
+          [ "$HAS_KEYSTORE" = true ] || missing+=(ANDROID_KEYSTORE_BASE64)
+          [ "$HAS_KEYSTORE_PASSWORD" = true ] || missing+=(ANDROID_KEYSTORE_PASSWORD)
+          [ "$HAS_KEY_ALIAS" = true ] || missing+=(ANDROID_KEY_ALIAS)
+          [ "$HAS_KEY_PASSWORD" = true ] || missing+=(ANDROID_KEY_PASSWORD)
+          if [ "${#missing[@]}" -eq 0 ]; then
+            echo "Signing with the release key from the repository secrets."
+            echo "mode=release" >> "$GITHUB_OUTPUT"
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            echo "::error::A release needs the Android signing key, but these repository secrets are missing: ${missing[*]}. See android/README.md. No release is made."
+            exit 1
+          elif [ "${#missing[@]}" -ne 4 ]; then
+            echo "::error::Only some of the Android signing secrets are set. Missing: ${missing[*]}. Set all 4 (see android/README.md), or none for a test build."
+            exit 1
+          else
+            echo "::warning::The Android signing secrets aren't set, so this is a TEST app signed with a throwaway debug key. Don't share it: the real app can't update it. See android/README.md."
+            echo "mode=test" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Caches Gradle's downloads, and checks that android/gradle/wrapper/
+      # gradle-wrapper.jar is a real Gradle file before it runs.
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Outside the workspace, readable only by this job, deleted right after
+      # the build.
+      - name: Unpack the signing key
+        if: steps.signing.outputs.mode == 'release'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          umask 077
+          mkdir -p "$RUNNER_TEMP/android-signing"
+          # Line breaks or spaces copied into the secret don't matter
+          if ! printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d ' \t\r\n' | base64 --decode > "$RUNNER_TEMP/android-signing/release.p12"; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret isn't valid base64. See android/README.md."
+            exit 1
+          fi
+          if [ ! -s "$RUNNER_TEMP/android-signing/release.p12" ]; then
+            echo "::error::The ANDROID_KEYSTORE_BASE64 secret gave an empty file."
+            exit 1
+          fi
+
+      # The version comes from desktop/package.json (android/app/build.gradle
+      # reads it). Gradle reads the key and passwords from these variables.
+      - name: Build the APK
+        working-directory: android
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ "$SIGNING_MODE" = release ]; then
+            export ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/android-signing/release.p12"
+          else
+            export ANDROID_TEST_SIGNING=true
+          fi
+          ./gradlew --no-daemon assembleRelease
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/android-signing"
+
+      # Checks the signature with apksigner from the runner's Android SDK and
+      # prints what is needed for org-site/.well-known/assetlinks.json.
+      - name: Check the APK
+        env:
+          SIGNING_MODE: ${{ steps.signing.outputs.mode }}
+          EXPECTED_PACKAGE: io.github.turboscratch_ide.app
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          if [ -z "$sdk" ] || [ ! -d "$sdk/build-tools" ]; then
+            echo "::error::Can't find the Android SDK build-tools (ANDROID_HOME='${ANDROID_HOME:-}', ANDROID_SDK_ROOT='${ANDROID_SDK_ROOT:-}')."
+            exit 1
+          fi
+          # The newest build-tools folder that has apksigner
+          apksigner="$(find "$sdk/build-tools" -mindepth 2 -maxdepth 2 -name apksigner | sort -V | tail -n 1)"
+          tools="$(dirname "${apksigner:-.}")"
+          if [ -z "$apksigner" ]; then
+            echo "::error::No apksigner in $sdk/build-tools."
+            exit 1
+          fi
+          echo "Using $tools"
+
+          apk=android/app/build/outputs/apk/release/app-release.apk
+          if [ ! -f "$apk" ]; then
+            ls -la android/app/build/outputs/apk/release || true
+            echo "::error::$apk is missing. Was the APK signed? (Unsigned builds are called app-release-unsigned.apk.)"
+            exit 1
+          fi
+
+          "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apksigner.txt"
+          signers="$(grep -c '^Signer #[0-9]* certificate DN:' "$RUNNER_TEMP/apksigner.txt" || true)"
+          if [ "$signers" != 1 ]; then
+            echo "::error::Expected 1 signer, found $signers."
+            exit 1
+          fi
+          dn="$(sed -n 's/^Signer #1 certificate DN: //p' "$RUNNER_TEMP/apksigner.txt")"
+          digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apksigner.txt")"
+          if ! grep -Eq '^[0-9a-f]{64}$' <<<"$digest"; then
+            echo "::error::Couldn't read the certificate's SHA-256 digest from apksigner."
+            exit 1
+          fi
+          # The format assetlinks.json uses: AB:CD:...
+          fingerprint="$(tr 'a-f' 'A-F' <<<"$digest" | sed 's/../&:/g; s/:$//')"
+
+          if [ "$SIGNING_MODE" = release ] && grep -q 'CN=Android Debug' <<<"$dn"; then
+            echo "::error::The release APK is signed with an Android debug key ($dn). Put the real key in the secrets."
+            exit 1
+          fi
+
+          if [ -x "$tools/aapt2" ]; then
+            badging="$("$tools/aapt2" dump badging "$apk")"
+          else
+            badging="$("$tools/aapt" dump badging "$apk")"
+          fi
+          package_line="$(grep -m 1 '^package:' <<<"$badging")"
+          package="$(sed -n "s/.* name='\([^']*\)'.*/\1/p" <<<"$package_line")"
+          version_code="$(sed -n "s/.* versionCode='\([^']*\)'.*/\1/p" <<<"$package_line")"
+          version_name="$(sed -n "s/.* versionName='\([^']*\)'.*/\1/p" <<<"$package_line")"
+          expected_version="$(jq -r .version desktop/package.json)"
+          if [ "$package" != "$EXPECTED_PACKAGE" ]; then
+            echo "::error::The package is '$package', expected $EXPECTED_PACKAGE."
+            exit 1
+          fi
+          if [ "$version_name" != "$expected_version" ]; then
+            echo "::error::The APK's version is '$version_name' but desktop/package.json says $expected_version."
+            exit 1
+          fi
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "v$version_name" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The tag is $GITHUB_REF_NAME but the APK's version is $version_name."
+            exit 1
+          fi
+
+          mkdir -p android/dist
+          if [ "$SIGNING_MODE" = release ]; then
+            cp "$apk" android/dist/TurboScratch-IDE-android.apk
+          else
+            cp "$apk" android/dist/TurboScratch-IDE-android-TEST-debug-signed.apk
+          fi
+          ls -la android/dist
+
+          {
+            echo "### Android app"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Package | \`$package\` |"
+            echo "| Version | $version_name (versionCode $version_code) |"
+            echo "| Signed with | $SIGNING_MODE key: $dn |"
+            echo "| SHA-256 fingerprint | \`$fingerprint\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Package: $package, version $version_name (versionCode $version_code)"
+          echo "Signing certificate: $dn"
+          echo "SHA-256 fingerprint (for assetlinks.json): $fingerprint"
+
+          if [ "$SIGNING_MODE" = release ]; then
+            # Without this the app still works, but shows a small address bar
+            if curl -fsSL --max-time 30 https://turboscratch-ide.github.io/.well-known/assetlinks.json -o "$RUNNER_TEMP/assetlinks.json" \
+              && grep -qiF "$fingerprint" "$RUNNER_TEMP/assetlinks.json"; then
+              echo "The website's assetlinks.json has this key, so the app opens without an address bar."
+            else
+              echo "::warning::https://turboscratch-ide.github.io/.well-known/assetlinks.json doesn't list this key ($fingerprint), so the app shows a small address bar. See android/README.md."
+            fi
+          else
+            echo "::warning::This is a TEST app ($dn). It can't update the real app, and it shows a small address bar."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.mode == 'release'
+        with:
+          name: installers-android
+          path: android/dist/TurboScratch-IDE-android.apk
+          if-no-files-found: error
+          retention-days: 14
+          # An .apk is already compressed
+          compression-level: 0
+
+      # A different name on purpose, so a test app can never end up in a
+      # release (the release job only takes installers-*).
+      - uses: actions/upload-artifact@v4
+        if: steps.signing.outputs.mode == 'test'
+        with:
+          name: TEST-android-debug-signed
+          path: android/dist/TurboScratch-IDE-android-TEST-debug-signed.apk
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
   release:
     name: Make the GitHub Release
-    needs: [mac, windows]
+    needs: [mac, windows, android]
     # Only for a pushed tag. A run started by hand only builds (even when it
     # is started on a tag).
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
@@ -266,7 +485,7 @@ jobs:
       - name: Check the installers
         run: |
           ls -la installers
-          for file in TurboScratch-IDE-mac-arm64.dmg TurboScratch-IDE-mac-x64.dmg TurboScratch-IDE-windows-setup.exe; do
+          for file in TurboScratch-IDE-mac-arm64.dmg TurboScratch-IDE-mac-x64.dmg TurboScratch-IDE-windows-setup.exe TurboScratch-IDE-android.apk; do
             if [ ! -f "installers/$file" ]; then
               echo "::error::installers/$file is missing."
               exit 1
@@ -283,6 +502,8 @@ jobs:
           cat > notes.md <<'EOF'
           TurboScratch IDE as an app for your computer. It's the same editor as the website, and it works without internet. Collaborate, accounts, Explore, the sprite and sound libraries and the extension gallery need internet.
 
+          There's also an app for Android phones and tablets. It needs internet (see **Android** below).
+
           ## Which file do I need?
 
           | Computer | File |
@@ -290,6 +511,7 @@ jobs:
           | Windows 10 or 11 | **TurboScratch-IDE-windows-setup.exe** |
           | Mac with an Apple chip (M1, M2, M3 and newer) | **TurboScratch-IDE-mac-arm64.dmg** |
           | Mac with an Intel chip | **TurboScratch-IDE-mac-x64.dmg** |
+          | Android phone or tablet | **TurboScratch-IDE-android.apk** |
 
           Not sure which Mac you have? Click the Apple menu → **About This Mac**. "Chip: Apple M…" means an Apple chip, "Processor: … Intel" means Intel. The Mac app needs macOS 13 Ventura or newer.
 
@@ -315,6 +537,17 @@ jobs:
 
           On Windows 11, **Smart App Control** may block the app, and it has no button to allow just one app. Use the editor on the website instead: https://turboscratch-ide.github.io/Turboscratch_IDE/editor.html
 
+          ## Android
+
+          The Android app opens the TurboScratch IDE editor in its own window, using the **Chrome** app (most Android devices already have it). It needs internet. It works best on a tablet: on a phone the editor is small.
+
+          1. On your Android phone or tablet, open this page and tap **TurboScratch-IDE-android.apk** to download it.
+          2. Open the downloaded file: tap the download message, or open the **Files** app, go to **Downloads** and tap it.
+          3. Android asks if you want to allow installing apps from there. Tap **Settings** and turn on **Allow from this source** for your browser or the Files app (this setting is called **Install unknown apps**). Then go back.
+          4. Tap **Install**. If Google Play Protect warns about an unknown app, tap **More details**, then **Install anyway**.
+
+          To update the app, download the new .apk from the newest release and install it the same way, over the old one. Save your projects with **File → Save to your computer**, like on the website.
+
           ## Source code
 
           TurboScratch IDE is free software under the GPL-3.0 license.
@@ -332,6 +565,7 @@ jobs:
             installers/TurboScratch-IDE-mac-arm64.dmg
             installers/TurboScratch-IDE-mac-x64.dmg
             installers/TurboScratch-IDE-windows-setup.exe
+            installers/TurboScratch-IDE-android.apk
           )
           if gh release view "$TAG" >/dev/null 2>&1; then
             # The release is already there (this job ran before, or someone

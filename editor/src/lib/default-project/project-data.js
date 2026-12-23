@@ -1,5 +1,6 @@
 import {defineMessages} from 'react-intl';
 import sharedMessages from '../shared-messages';
+import {platypusCostumeA, platypusCostumeB, platypusSound} from '../libraries/tsc-library';
 
 let messages = defineMessages({
     variable: {
@@ -59,18 +60,15 @@ const projectData = translateFunction => {
                 blocks: {},
                 comments: {},
                 currentCostume: 0,
+                // The same costumes and sound as the Platypus in the sprite library
+                // (copies, so nothing here can change the library's items)
                 costumes: [
-                    {
-                        assetId: 'f03cceae15b2cff8e23a7da15918f906',
-                        name: 'platypus',
-                        bitmapResolution: 1,
-                        md5ext: 'f03cceae15b2cff8e23a7da15918f906.svg',
-                        dataFormat: 'svg',
-                        rotationCenterX: 62.5,
-                        rotationCenterY: 30
-                    }
+                    {...platypusCostumeA},
+                    {...platypusCostumeB}
                 ],
-                sounds: [],
+                sounds: [
+                    {...platypusSound}
+                ],
                 volume: 100,
                 visible: true,
                 x: 0,

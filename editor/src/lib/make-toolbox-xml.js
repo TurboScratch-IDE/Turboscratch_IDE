@@ -394,7 +394,32 @@ const events = function (isInitialSetup, isStage, targetId, colors) {
     `;
 };
 
-const control = function (isInitialSetup, isStage, targetId, colors) {
+const control = function (isInitialSetup, isStage, targetId, cloneCostumeName, colors) {
+    // TurboScratch's "create clone of [ v] with costume [ v] at x: () y: ()" goes right under
+    // "create clone of". The id has the target in it, like "switch costume to", so the palette
+    // doesn't keep a costume name from the sprite that was selected before.
+    const createCloneWith = `
+            <block id="${targetId}_createclonewith" type="control_create_clone_with">
+                <value name="CLONE_OPTION">
+                    <shadow type="control_create_clone_of_menu"/>
+                </value>
+                <value name="COSTUME">
+                    <shadow type="looks_costume">
+                        <field name="COSTUME">${cloneCostumeName}</field>
+                    </shadow>
+                </value>
+                <value name="X">
+                    <shadow type="math_number">
+                        <field name="NUM">0</field>
+                    </shadow>
+                </value>
+                <value name="Y">
+                    <shadow type="math_number">
+                        <field name="NUM">0</field>
+                    </shadow>
+                </value>
+            </block>
+    `;
     // Note: the category's secondaryColour matches up with the blocks' tertiary color, both used for border color.
     return `
     <category
@@ -433,6 +458,7 @@ const control = function (isInitialSetup, isStage, targetId, colors) {
                     <shadow type="control_create_clone_of_menu"/>
                 </value>
             </block>
+            ${createCloneWith}
         ` : `
             <block type="control_start_as_clone"/>
             <block type="control_create_clone_of">
@@ -440,6 +466,7 @@ const control = function (isInitialSetup, isStage, targetId, colors) {
                     <shadow type="control_create_clone_of_menu"/>
                 </value>
             </block>
+            ${createCloneWith}
             <block type="control_delete_this_clone"/>
         `}
         ${categorySeparator}
@@ -770,14 +797,17 @@ const xmlClose = '</xml>';
  * @param {?string} backdropName - The name of the default selected backdrop dropdown.
  * @param {?string} soundName -  The name of the default selected sound dropdown.
  * @param {?object} colors - The colors for the theme.
+ * @param {?string} cloneCostumeName - The costume in "create clone of [ v] with costume [ v]".
  * @returns {string} - a ScratchBlocks-style XML document for the contents of the toolbox.
  */
 const makeToolboxXML = function (isInitialSetup, isStage = true, targetId, categoriesXML = [],
-    costumeName = '', backdropName = '', soundName = '', colors = defaultBlockColors) {
+    costumeName = '', backdropName = '', soundName = '', colors = defaultBlockColors,
+    cloneCostumeName = costumeName) {
     isStage = isInitialSetup || isStage;
     const gap = [categorySeparator];
 
     costumeName = xmlEscape(costumeName);
+    cloneCostumeName = xmlEscape(cloneCostumeName);
     backdropName = xmlEscape(backdropName);
     soundName = xmlEscape(soundName);
 
@@ -796,7 +826,8 @@ const makeToolboxXML = function (isInitialSetup, isStage = true, targetId, categ
         looks(isInitialSetup, isStage, targetId, costumeName, backdropName, colors.looks);
     const soundXML = moveCategory('sound') || sound(isInitialSetup, isStage, targetId, soundName, colors.sounds);
     const eventsXML = moveCategory('event') || events(isInitialSetup, isStage, targetId, colors.event);
-    const controlXML = moveCategory('control') || control(isInitialSetup, isStage, targetId, colors.control);
+    const controlXML = moveCategory('control') ||
+        control(isInitialSetup, isStage, targetId, cloneCostumeName, colors.control);
     const sensingXML = moveCategory('sensing') || sensing(isInitialSetup, isStage, targetId, colors.sensing);
     const operatorsXML = moveCategory('operators') || operators(isInitialSetup, isStage, targetId, colors.operators);
     const variablesXML = moveCategory('data') || variables(isInitialSetup, isStage, targetId, colors.data);

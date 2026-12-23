@@ -6,7 +6,7 @@ import {useAccount, setAccountState, restoreSession, attachVM} from '../../lib/t
 import {getApiBase} from '../../lib/tsc-community/api';
 import styles from './account-button.css';
 
-/** "Post" and "Sign in" / your nickname, on the right of the menu bar. */
+/** "Explore", "Post" and "Sign in" / your nickname, on the right of the menu bar. */
 const AccountButtons = ({itemClassName, onOpenCommunity, vm}) => {
     const account = useAccount();
     useEffect(() => {
@@ -23,6 +23,14 @@ const AccountButtons = ({itemClassName, onOpenCommunity, vm}) => {
 
     return (
         <React.Fragment>
+            {/* For everyone, signed in or not: looking around needs no account. */}
+            <div
+                className={classNames(itemClassName, styles.exploreButton)}
+                title="See what people posted, and find people"
+                onClick={() => open('explore')}
+            >
+                {'Explore'}
+            </div>
             <div
                 className={classNames(itemClassName, styles.postButton)}
                 title="Post this project so everyone can see it"
@@ -33,7 +41,7 @@ const AccountButtons = ({itemClassName, onOpenCommunity, vm}) => {
             <div
                 className={classNames(itemClassName, styles.accountButton)}
                 title={me ? 'Your projects, friends and studios' : 'Sign in or create an account'}
-                onClick={() => open(me ? 'explore' : 'signin')}
+                onClick={() => open(me ? 'mine' : 'signin')}
             >
                 {me ? (
                     <React.Fragment>

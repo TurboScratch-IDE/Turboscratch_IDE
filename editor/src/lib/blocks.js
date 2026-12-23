@@ -1,4 +1,5 @@
 import LazyScratchBlocks from './tw-lazy-scratch-blocks';
+import {CLONE_WITH_OPCODE} from './tsc-blocks/clone-with';
 
 /**
  * Connect scratch blocks with the vm
@@ -15,7 +16,8 @@ export default function (vm) {
                     type: 'field_dropdown',
                     name: name,
                     options: function () {
-                        return start.concat(menuOptionsFn());
+                        // `this` is the dropdown, for menus that depend on the block they're in
+                        return start.concat(menuOptionsFn(this));
                     }
                 }
             ],
@@ -88,9 +90,29 @@ export default function (vm) {
         return menu;
     };
 
-    const costumesMenu = function () {
-        if (vm.editingTarget && vm.editingTarget.getCostumes().length > 0) {
-            return vm.editingTarget.getCostumes().map(costume => [costume.name, costume.name]);
+    /**
+     * Whose costumes a costume menu lists: the selected sprite's, except in "create clone of
+     * [Ghost] with costume [ v]", where it's the sprite that gets cloned.
+     * @param {?Blockly.FieldDropdown} field the dropdown
+     * @returns {?RenderedTarget} the sprite
+     */
+    const costumeMenuTarget = function (field) {
+        const menuBlock = field && field.sourceBlock_;
+        const parent = menuBlock && menuBlock.getParent();
+        if (parent && parent.type === CLONE_WITH_OPCODE) {
+            const cloneMenuBlock = parent.getInputTargetBlock('CLONE_OPTION');
+            const name = cloneMenuBlock && cloneMenuBlock.type === 'control_create_clone_of_menu' &&
+                cloneMenuBlock.getFieldValue('CLONE_OPTION');
+            const target = name && name !== '_myself_' && vm.runtime.getSpriteTargetByName(name);
+            if (target) return target;
+        }
+        return vm.editingTarget;
+    };
+
+    const costumesMenu = function (field) {
+        const target = costumeMenuTarget(field);
+        if (target && target.getCostumes().length > 0) {
+            return target.getCostumes().map(costume => [costume.name, costume.name]);
         }
         return [['', '']];
     };
@@ -319,6 +341,42 @@ export default function (vm) {
     ScratchBlocks.Blocks.control_create_clone_of_menu.init = function () {
         const json = jsonForMenuBlock('CLONE_OPTION', cloneMenu, controlColors, []);
         this.jsonInit(json);
+    };
+
+    // TurboScratch's own block: "create clone of [ v] with costume [ v] at x: () y: ()".
+    // scratch-blocks doesn't have it, so it's defined here. Its inputs reuse the menus of
+    // "create clone of" and "switch costume to", so renaming a sprite or costume updates it
+    // like those blocks. What it does is in lib/tsc-blocks/clone-with.js.
+    ScratchBlocks.Blocks.control_create_clone_with = {
+        init: function () {
+            this.jsonInit({
+                message0: ScratchBlocks.ScratchMsgs.translate(
+                    'TSC_CONTROL_CREATECLONEWITH',
+                    'create clone of %1 with costume %2 at x: %3 y: %4'
+                ),
+                args0: [
+                    {
+                        type: 'input_value',
+                        name: 'CLONE_OPTION'
+                    },
+                    {
+                        type: 'input_value',
+                        name: 'COSTUME'
+                    },
+                    {
+                        type: 'input_value',
+                        name: 'X'
+                    },
+                    {
+                        type: 'input_value',
+                        name: 'Y'
+                    }
+                ],
+                category: ScratchBlocks.Categories.control,
+                // Same colours (and theme) and shape as "create clone of".
+                extensions: ['colours_control', 'shape_statement']
+            });
+        }
     };
 
     ScratchBlocks.VerticalFlyout.getCheckboxState = function (blockId) {

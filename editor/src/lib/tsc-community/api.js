@@ -94,6 +94,9 @@ const api = {
     logout: () => request('POST', '/api/logout'),
     me: () => request('GET', '/api/me'),
     user: nickname => request('GET', `/api/users/${enc(nickname)}`),
+    // Up to 20 {nickname, projectCount} whose nickname starts with `text`.
+    // Servers from before this existed answer 404.
+    searchUsers: text => request('GET', `/api/users?search=${enc(text)}`),
 
     projects: (offset = 0) => request('GET', `/api/projects?offset=${offset}`),
     project: id => request('GET', `/api/projects/${id}`),

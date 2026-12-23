@@ -1,3 +1,9 @@
+.explore-button {
+    padding: 0 0.75rem;
+    font-weight: bold;
+    white-space: nowrap;
+}
+
 .post-button {
     padding: 0 0.9rem !important;
     margin: 0 0.25rem;
