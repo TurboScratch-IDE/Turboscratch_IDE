@@ -368,13 +368,16 @@ jobs:
           fi
 
           "$tools/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/apksigner.txt"
-          signers="$(grep -c '^Signer #[0-9]* certificate DN:' "$RUNNER_TEMP/apksigner.txt" || true)"
-          if [ "$signers" != 1 ]; then
-            echo "::error::Expected 1 signer, found $signers."
+          # Older build-tools write "Signer #1 certificate ...", newer ones one
+          # line per signature scheme ("V2 Signer: certificate ...").
+          signers="$(sed -n 's/^Number of signers: //p' "$RUNNER_TEMP/apksigner.txt")"
+          certificates="$(grep -v '^Source Stamp' "$RUNNER_TEMP/apksigner.txt" || true)"
+          digest="$(sed -n 's/^.*certificate SHA-256 digest: //p' <<<"$certificates" | sort -u)"
+          dn="$(sed -n 's/^.*certificate DN: //p' <<<"$certificates" | sort -u)"
+          if [ "$signers" != 1 ] || [ "$(wc -l <<<"$digest")" -ne 1 ]; then
+            echo "::error::Expected 1 signer, found '$signers' with these certificates: $digest"
             exit 1
           fi
-          dn="$(sed -n 's/^Signer #1 certificate DN: //p' "$RUNNER_TEMP/apksigner.txt")"
-          digest="$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apksigner.txt")"
           if ! grep -Eq '^[0-9a-f]{64}$' <<<"$digest"; then
             echo "::error::Couldn't read the certificate's SHA-256 digest from apksigner."
             exit 1
