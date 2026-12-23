@@ -4,6 +4,10 @@
 # Optional: to give the online editor a default collaboration server, add a
 # repository variable named TSC_COLLAB_SERVER (Settings > Secrets and
 # variables > Actions > Variables), e.g. wss://my-collab-server.example.com
+#
+# The beta: if there's a branch named "beta", its editor is published too, at
+# /beta/ next to the normal one. After pushing to it, run this workflow on main
+# (Actions > Deploy editor to GitHub Pages > Run workflow).
 name: Deploy editor to GitHub Pages
 
 on:
@@ -44,6 +48,36 @@ jobs:
           ROOT: ${{ endsWith(github.event.repository.name, '.github.io') && '/' || format('/{0}/', github.event.repository.name) }}
           TSC_COLLAB_SERVER: ${{ vars.TSC_COLLAB_SERVER }}
         run: npm run build
+
+      # A broken beta must never stop the normal website, so these steps may fail.
+      - name: Is there a beta?
+        id: beta
+        run: |
+          if git ls-remote --exit-code --heads origin beta > /dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get the beta
+        id: beta_code
+        if: steps.beta.outputs.exists == 'true'
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: beta
+          path: beta-src
+
+      - name: Build the beta
+        if: steps.beta_code.outcome == 'success'
+        continue-on-error: true
+        working-directory: beta-src/editor
+        env:
+          NODE_ENV: production
+          ROOT: ${{ endsWith(github.event.repository.name, '.github.io') && '/beta/' || format('/{0}/beta/', github.event.repository.name) }}
+          TSC_COLLAB_SERVER: ${{ vars.TSC_COLLAB_SERVER }}
+        run: |
+          npm ci --include=dev --no-audit --no-fund
+          npm run build
+          mv build ../../editor/build/beta
 
       - name: Collaboration server tests
         working-directory: collab-server
