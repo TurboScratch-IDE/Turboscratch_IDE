@@ -245,12 +245,14 @@ const openDatabase = async ({databaseUrl, dataDir}) => {
         new PostgresDb(databaseUrl) :
         new SqliteDb(path.join(dataDir, 'community.sqlite'));
     if (db.dialect === 'postgres') {
-        await db.tx(async t => {
-            await t.run(`SELECT pg_advisory_xact_lock(${SCHEMA_LOCK_ID})`);
-            for (const statement of SCHEMA) {
-                await t.run(ddl(statement, db.dialect));
-            }
-        });
+        // Two commands in one text, without parameters, are one small transaction
+        // in PostgreSQL. All statements in one big transaction would keep every
+        // table locked until the end ("CREATE INDEX IF NOT EXISTS" locks its
+        // table, also when the index is there already). Someone who changes two
+        // tables at that moment could then get "deadlock detected".
+        for (const statement of SCHEMA) {
+            await db.run(`SELECT pg_advisory_xact_lock(${SCHEMA_LOCK_ID}); ${ddl(statement, db.dialect)}`);
+        }
     } else {
         for (const statement of SCHEMA) {
             await db.run(ddl(statement, db.dialect));
