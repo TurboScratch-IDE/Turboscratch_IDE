@@ -35,9 +35,10 @@ gets **TurboScratch-IDE-android.apk** next to the desktop installers. The
 release notes explain how to install it. The newest one is always at
 <https://github.com/TurboScratch-IDE/Turboscratch_IDE/releases/latest/download/TurboScratch-IDE-android.apk>.
 
-**A tag push needs the signing key (the 4 secrets below).** Without them the
-run fails and makes no release at all, the desktop files included. So do the
-one-time setup before the next release.
+**The Android app needs the signing key (the 4 secrets below).** Without them
+the release has only the Windows and Mac app. Once a release had the Android
+app, the secrets must stay: a tag push without them then makes no release at
+all, so people with the app don't miss an update.
 
 To test without a release: **Actions → Desktop and Android apps → Run
 workflow**. The APK is on the run's page:

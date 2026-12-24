@@ -1,7 +1,7 @@
 {
   "name": "turboscratch-ide-desktop",
   "productName": "TurboScratch IDE",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "TurboScratch IDE as a desktop app for Windows and Mac",
   "author": "TurboScratch IDE contributors",

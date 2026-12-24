@@ -5,8 +5,9 @@
 #   the installers are built and a GitHub Release is made for that tag with
 #   them. A tag with a dash, like v1.1.0-beta.1, makes a pre-release, so the
 #   "latest" download links keep pointing to the last normal release.
-#   The Android app must be signed with the real key, so a tag push fails
-#   (and makes no release) if the 4 ANDROID_* secrets aren't set.
+#   The Android app must be signed with the real key. Without the 4 ANDROID_*
+#   secrets the release has only the Windows and Mac app. (But once a release
+#   had the Android app, a tag push without them fails and makes no release.)
 # - Run it by hand (Actions > Desktop and Android apps > Run workflow): only
 #   builds the installers, so you can download and test them from the run's
 #   page. No release is made. Without the ANDROID_* secrets the Android app is
@@ -255,6 +256,9 @@ jobs:
     # Chrome (a Trusted Web Activity made with Bubblewrap, see android/).
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    outputs:
+      # release, test or skip
+      mode: ${{ steps.signing.outputs.mode }}
     env:
       # Only "true" or "false" here. The secret values go only to the steps
       # that need them.
@@ -266,8 +270,9 @@ jobs:
       - uses: actions/checkout@v4
 
       # A release must be signed with the real key: Android only installs an
-      # update signed with the same key as the installed app. A run started by
-      # hand without the key makes a TEST app signed with a throwaway key.
+      # update signed with the same key as the installed app. Without the key a
+      # release has no Android app, and a run started by hand makes a TEST app
+      # signed with a throwaway key.
       - name: Check the signing key
         id: signing
         run: |
@@ -279,18 +284,24 @@ jobs:
           if [ "${#missing[@]}" -eq 0 ]; then
             echo "Signing with the release key from the repository secrets."
             echo "mode=release" >> "$GITHUB_OUTPUT"
-          elif [ "$GITHUB_EVENT_NAME" = push ]; then
-            echo "::error::A release needs the Android signing key, but these repository secrets are missing: ${missing[*]}. See android/README.md. No release is made."
-            exit 1
           elif [ "${#missing[@]}" -ne 4 ]; then
-            echo "::error::Only some of the Android signing secrets are set. Missing: ${missing[*]}. Set all 4 (see android/README.md), or none for a test build."
+            echo "::error::Only some of the Android signing secrets are set. Missing: ${missing[*]}. Set all 4, or none (see android/README.md)."
             exit 1
+          elif [ "$GITHUB_EVENT_NAME" = push ]; then
+            # People who have the Android app would lose their updates
+            if curl -fsSIL --max-time 30 -o /dev/null "https://github.com/$GITHUB_REPOSITORY/releases/latest/download/TurboScratch-IDE-android.apk"; then
+              echo "::error::The last release has the Android app, but its signing key isn't in the repository secrets anymore. See android/README.md. No release is made."
+              exit 1
+            fi
+            echo "::warning::The Android signing secrets aren't set, so this release has no Android app. See android/README.md."
+            echo "mode=skip" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::The Android signing secrets aren't set, so this is a TEST app signed with a throwaway debug key. Don't share it: the real app can't update it. See android/README.md."
             echo "mode=test" >> "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-java@v4
+        if: steps.signing.outputs.mode != 'skip'
         with:
           distribution: temurin
           java-version: 17
@@ -298,6 +309,7 @@ jobs:
       # Caches Gradle's downloads, and checks that android/gradle/wrapper/
       # gradle-wrapper.jar is a real Gradle file before it runs.
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.signing.outputs.mode != 'skip'
 
       # Outside the workspace, readable only by this job, deleted right after
       # the build.
@@ -321,6 +333,7 @@ jobs:
       # The version comes from desktop/package.json (android/app/build.gradle
       # reads it). Gradle reads the key and passwords from these variables.
       - name: Build the APK
+        if: steps.signing.outputs.mode != 'skip'
         working-directory: android
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
@@ -342,6 +355,7 @@ jobs:
       # Checks the signature with apksigner from the runner's Android SDK and
       # prints what is needed for org-site/.well-known/assetlinks.json.
       - name: Check the APK
+        if: steps.signing.outputs.mode != 'skip'
         env:
           SIGNING_MODE: ${{ steps.signing.outputs.mode }}
           EXPECTED_PACKAGE: io.github.turboscratch_ide.app
@@ -486,9 +500,13 @@ jobs:
           merge-multiple: true
 
       - name: Check the installers
+        env:
+          ANDROID_MODE: ${{ needs.android.outputs.mode }}
         run: |
           ls -la installers
-          for file in TurboScratch-IDE-mac-arm64.dmg TurboScratch-IDE-mac-x64.dmg TurboScratch-IDE-windows-setup.exe TurboScratch-IDE-android.apk; do
+          files=(TurboScratch-IDE-mac-arm64.dmg TurboScratch-IDE-mac-x64.dmg TurboScratch-IDE-windows-setup.exe)
+          [ "$ANDROID_MODE" = skip ] || files+=(TurboScratch-IDE-android.apk)
+          for file in "${files[@]}"; do
             if [ ! -f "installers/$file" ]; then
               echo "::error::installers/$file is missing."
               exit 1
@@ -501,12 +519,17 @@ jobs:
       - name: Write the release notes
         env:
           TAG: ${{ github.ref_name }}
+          ANDROID_MODE: ${{ needs.android.outputs.mode }}
         run: |
+          # The parts between the android lines are only for a release that has
+          # the Android app.
           cat > notes.md <<'EOF'
           TurboScratch IDE as an app for your computer. It's the same editor as the website, and it works without internet. Collaborate, accounts, Explore, the sprite and sound libraries and the extension gallery need internet.
 
+          <!-- android -->
           There's also an app for Android phones and tablets. It needs internet (see **Android** below).
 
+          <!-- /android -->
           ## Which file do I need?
 
           | Computer | File |
@@ -514,7 +537,9 @@ jobs:
           | Windows 10 or 11 | **TurboScratch-IDE-windows-setup.exe** |
           | Mac with an Apple chip (M1, M2, M3 and newer) | **TurboScratch-IDE-mac-arm64.dmg** |
           | Mac with an Intel chip | **TurboScratch-IDE-mac-x64.dmg** |
+          <!-- android -->
           | Android phone or tablet | **TurboScratch-IDE-android.apk** |
+          <!-- /android -->
 
           Not sure which Mac you have? Click the Apple menu → **About This Mac**. "Chip: Apple M…" means an Apple chip, "Processor: … Intel" means Intel. The Mac app needs macOS 13 Ventura or newer.
 
@@ -540,6 +565,7 @@ jobs:
 
           On Windows 11, **Smart App Control** may block the app, and it has no button to allow just one app. Use the editor on the website instead: https://turboscratch-ide.github.io/Turboscratch_IDE/editor.html
 
+          <!-- android -->
           ## Android
 
           The Android app opens the TurboScratch IDE editor in its own window, using the **Chrome** app (most Android devices already have it). It needs internet. It works best on a tablet: on a phone the editor is small.
@@ -551,10 +577,16 @@ jobs:
 
           To update the app, download the new .apk from the newest release and install it the same way, over the old one. Save your projects with **File → Save to your computer**, like on the website.
 
+          <!-- /android -->
           ## Source code
 
           TurboScratch IDE is free software under the GPL-3.0 license.
           EOF
+          if [ "$ANDROID_MODE" = skip ]; then
+            sed -i '/^<!-- android -->$/,/^<!-- \/android -->$/d' notes.md
+          else
+            sed -i '/^<!-- \/\{0,1\}android -->$/d' notes.md
+          fi
           echo "The source code of this version is the tag $TAG (the **Source code** files below)." >> notes.md
           cat notes.md
 
@@ -563,13 +595,14 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          ANDROID_MODE: ${{ needs.android.outputs.mode }}
         run: |
           files=(
             installers/TurboScratch-IDE-mac-arm64.dmg
             installers/TurboScratch-IDE-mac-x64.dmg
             installers/TurboScratch-IDE-windows-setup.exe
-            installers/TurboScratch-IDE-android.apk
           )
+          [ "$ANDROID_MODE" = skip ] || files+=(installers/TurboScratch-IDE-android.apk)
           if gh release view "$TAG" >/dev/null 2>&1; then
             # The release is already there (this job ran before, or someone
             # made it by hand): only replace the installers, keep its text.

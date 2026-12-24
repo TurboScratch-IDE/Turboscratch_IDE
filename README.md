@@ -105,17 +105,17 @@ server in; to use another one, set it first, e.g.
 
 ### Making a release
 
-The first time only: the Android app needs a signing key, stored as 4 GitHub
-secrets. See [android/README.md](android/README.md). Without them a tag makes
-no release at all, also not for Windows and Mac.
+The Android app needs a signing key, stored as 4 GitHub secrets. See
+[android/README.md](android/README.md). Without them the release has only the
+Windows and Mac app.
 
 1. In `desktop/`, run `npm version 1.0.1 --no-git-tag-version` (it changes the
    version in `package.json` and `package-lock.json`). Commit and push it.
 2. Push a tag with the same version: `git tag v1.0.1`, then
    `git push origin v1.0.1`.
 3. GitHub Actions (`.github/workflows/desktop.yml`) builds the editor, the two
-   Mac .dmg files, the Windows installer and the Android app, and makes a release for the tag
-   with them (about 20 minutes). The download links above then get the new
+   Mac .dmg files, the Windows installer and (with the key) the Android app, and
+   makes a release for the tag with them (about 10 minutes). The download links above then get the new
    version. You can edit the release text on GitHub afterwards to say what's
    new.
 
