@@ -178,6 +178,7 @@ const exportFullSprite = (vm, targetId) => {
 export {
     saveFullProject,
     exportFullSprite,
+    readSettings,
     readSettingsFromProject,
     applySettings
 };

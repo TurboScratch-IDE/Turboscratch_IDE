@@ -2,6 +2,7 @@ import React from 'react';
 import {connect} from 'react-redux';
 import PropTypes from 'prop-types';
 import log from './log';
+import {usesOurBlocks} from './tsc-blocks';
 import {getIsShowingProject} from '../reducers/project-state';
 
 const PACKAGER_URL = 'https://packager.turbowarp.org';
@@ -22,6 +23,10 @@ const PackagerIntegrationHOC = function (WrappedComponent) {
         }
         handleClickPackager () {
             if (!this.props.canOpenPackager) return;
+            // eslint-disable-next-line no-alert
+            if (usesOurBlocks(this.props.vm) && !confirm('This project uses blocks that only TurboScratch IDE has, ' +
+                'like "create clone of … with costume …". The packager doesn\'t know them, so they won\'t do ' +
+                'anything in the packaged project. Open the packager anyway?')) return;
             if (location.protocol !== 'http:' && location.protocol !== 'https:') {
                 // The online packager only takes projects from websites: it
                 // ignores import_from=tsc-app://editor (the desktop app), so

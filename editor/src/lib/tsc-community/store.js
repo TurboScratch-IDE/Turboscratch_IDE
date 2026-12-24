@@ -4,6 +4,7 @@
  */
 import {useEffect, useState} from 'react';
 import {api, getToken, setToken} from './api';
+import {readShareLink} from './share-links';
 
 let state = {
     /** @type {null|{nickname: string, createdAt: number}} */
@@ -11,6 +12,12 @@ let state = {
     checking: false,
     /** Which page the Community dialog opens on. */
     view: 'explore',
+    /** Whose profile the Community dialog opens on (from a share link), or null. */
+    profile: null,
+    /** A shared project to open once the editor is ready (from a share link), or null. */
+    sharedProjectId: null,
+    /** A friendly message about a share link that can't be used, or null. */
+    linkProblem: null,
     /** The posted project currently open in the editor, if it's yours: {id, title, description} */
     openProject: null
 };
@@ -87,6 +94,31 @@ const restoreSession = async () => {
     }
 };
 
+/**
+ * When the editor starts from a share link (?tsc_user= or ?tsc_project=),
+ * gets the Community dialog ready for it. Nobody has to sign in for this.
+ * @returns {boolean} true when the Community dialog should open
+ */
+const prepareShareLink = () => {
+    const link = readShareLink(location.search, location.hash);
+    if (!link) return false;
+    if (link.broken) {
+        setAccountState({
+            view: 'explore',
+            linkProblem: link.kind === 'project' ?
+                'That project link doesn\'t work. Maybe part of it is missing: ask for the link again.' :
+                'That profile link doesn\'t work. Maybe part of it is missing: ask for the link again.'
+        });
+    } else if (link.kind === 'project') {
+        setAccountState({view: 'explore', sharedProjectId: link.id});
+    } else {
+        setAccountState({view: 'explore', profile: link.nickname});
+    }
+    // So "Save changes" is offered when the shared project is your own.
+    restoreSession();
+    return true;
+};
+
 export {
     attachVM,
     markCommunityLoad,
@@ -96,5 +128,6 @@ export {
     signedIn,
     signOut,
     restoreSession,
+    prepareShareLink,
     subscribeAccount
 };

@@ -219,6 +219,13 @@
     margin: 0 .25rem;
 }
 
+/* Not enough room for all labels and the project title: these two go first. */
+@media only screen and (max-width: 1540px) {
+    .less-important-label {
+        display: none;
+    }
+}
+
 @media only screen and (max-width: 1124px) {
     .tutorials-label, .collapsible-label {
         display: none;

@@ -1,0 +1,18 @@
+# Gradle and Android Studio files
+.gradle/
+build/
+local.properties
+.idea/
+*.iml
+.cxx/
+captures/
+
+# Copies of the APK made by the GitHub workflow
+dist/
+
+# Signing keys and passwords must NEVER be committed (see README.md)
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.pem

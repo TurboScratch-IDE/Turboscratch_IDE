@@ -9,6 +9,7 @@
 
 const auth = require('./auth');
 const {createAiHelper} = require('../ai/helper');
+const features = [require('./code'), require('./jams'), require('./social')];
 
 const NICKNAME_RE = /^[A-Za-z0-9_-]{3,20}$/;
 const MAX_PASSWORD = 200;
@@ -25,6 +26,12 @@ const MAX_TITLE = 100;
 const MAX_STUDIO_TITLE = 60;
 const MAX_DESCRIPTION = 2000;
 const PAGE_SIZE = 40;
+// Finding people: nicknames that start with what was typed.
+const MIN_SEARCH = 2;
+const MAX_SEARCH_RESULTS = 20;
+// Only these characters can be in a nickname, so text with anything else
+// can't match anybody.
+const SEARCH_RE = /^[A-Za-z0-9_-]+$/;
 
 class HttpError extends Error {
     constructor (status, message) {
@@ -98,13 +105,25 @@ const projectSummary = row => ({
     description: row.description,
     author: row.author,
     size: row.size,
+    loves: Number(row.loves),
     createdAt: row.created_at,
     updatedAt: row.updated_at
 });
 
-const PROJECT_COLUMNS = 'p.id, p.title, p.description, p.size, p.created_at, p.updated_at, u.nickname AS author';
+const PROJECT_COLUMNS = `p.id, p.title, p.description, p.size, p.created_at, p.updated_at, u.nickname AS author,
+    (SELECT COUNT(*) FROM project_loves l WHERE l.project_id = p.id) AS loves`;
+
+// Any fixed number (see withStorageLock).
+const STORAGE_LOCK_ID = 7243002;
 
 const createCommunityApi = ({db, log}) => {
+    // The accounts of the server's owners: they see reports and can delete
+    // what isn't OK. Changing the setting needs a restart, like every setting.
+    const admins = new Set((process.env.ADMIN_NICKNAMES || '').split(',')
+        .map(name => name.trim().toLowerCase())
+        .filter(Boolean));
+    const isAdmin = user => !!user && admins.has(user.nickname.toLowerCase());
+
     // All sign-in attempts from one address (a whole school can share one).
     const ipSignInLimiter = new auth.RateLimiter(100, 10 * 60 * 1000);
     // Wrong passwords: strict per nickname+address, looser per nickname, so a
@@ -115,6 +134,15 @@ const createCommunityApi = ({db, log}) => {
     const postLimiter = new auth.RateLimiter(30, 60 * 60 * 1000);
     const actionLimiter = new auth.RateLimiter(300, 10 * 60 * 1000);
     const downloadLimiter = new auth.RateLimiter(300, 10 * 60 * 1000);
+    // Looking for people, per address. Generous, because typing a name sends
+    // a few searches and a whole class can share one address, but it stops a
+    // script from hammering the database.
+    const searchLimiter = new auth.RateLimiter(
+        Number(process.env.USER_SEARCHES_PER_10_MIN_PER_IP) || 600, 10 * 60 * 1000);
+
+    // Filled by the features below (code library, jams...).
+    const projectDeleteHooks = [];
+    const profileHooks = [];
 
     const routes = [];
     const route = (method, pattern, handler, options = {}) => {
@@ -158,7 +186,7 @@ const createCommunityApi = ({db, log}) => {
         const now = Date.now();
         await db.run('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)',
             [auth.hashToken(token), user.id, now, auth.sessionExpiry(now)]);
-        return {token, user: {nickname: user.nickname, createdAt: user.created_at}};
+        return {token, user: {nickname: user.nickname, createdAt: user.created_at, isAdmin: isAdmin(user)}};
     };
 
     const limitActions = me => {
@@ -185,15 +213,27 @@ const createCommunityApi = ({db, log}) => {
         return bytes;
     };
 
-    /** Refuse uploads that would go over the per-person or total storage limit. */
-    const checkQuota = async (me, newBytes, replacingProjectId) => {
-        const mine = await db.get('SELECT COALESCE(SUM(size), 0) AS total FROM projects WHERE owner_id = ? AND id <> ?',
+    /**
+     * Runs fn(t) in a transaction, one upload at a time. Without it, uploads
+     * that arrive together all see the same free space and pass the limits.
+     */
+    const withStorageLock = fn => db.tx(async t => {
+        if (db.dialect === 'postgres') await t.run(`SELECT pg_advisory_xact_lock(${STORAGE_LOCK_ID})`);
+        return fn(t);
+    });
+
+    /**
+     * Refuse uploads that would go over the per-person or total storage limit.
+     * `t` is the transaction (see withStorageLock) that also does the saving.
+     */
+    const checkQuota = async (t, me, newBytes, replacingProjectId) => {
+        const mine = await t.get('SELECT COALESCE(SUM(size), 0) AS total FROM projects WHERE owner_id = ? AND id <> ?',
             [me.id, replacingProjectId || 0]);
         if (Number(mine.total) + newBytes > USER_QUOTA_BYTES) {
             throw new HttpError(413, `Your projects can use at most ${USER_QUOTA_BYTES / 1024 / 1024} MB in total. ` +
                 'Delete an old one to make room');
         }
-        const all = await db.get('SELECT COALESCE(SUM(size), 0) AS total FROM projects');
+        const all = await t.get('SELECT COALESCE(SUM(size), 0) AS total FROM projects');
         if (Number(all.total) + newBytes > TOTAL_QUOTA_BYTES) {
             throw new HttpError(507, 'The server is full right now, so new projects can\'t be posted');
         }
@@ -232,6 +272,12 @@ const createCommunityApi = ({db, log}) => {
         if (problem) throw new HttpError(400, problem);
         if (!signupLimiter.hit(clientIp(req))) throw new HttpError(429, 'Too many new accounts. Try again later');
         if (await findUser(nickname)) throw new HttpError(409, 'That nickname is already taken');
+        // Otherwise a stranger could make the account of a server owner who
+        // hasn't signed up yet (or whose name has a typo in the setting).
+        if (isAdmin({nickname})) {
+            throw new HttpError(409, 'That nickname is kept for the owner of this server. ' +
+                'Is that you? Create the account before you put it in ADMIN_NICKNAMES');
+        }
         const passwordHash = await auth.hashPassword(password);
         let user;
         try {
@@ -283,27 +329,61 @@ const createCommunityApi = ({db, log}) => {
         return [200, {ok: true}];
     });
 
-    route('GET', /^\/api\/me$/, ({me}) => [200, {user: {nickname: me.nickname, createdAt: me.created_at}}],
-        {signedIn: true});
+    route('GET', /^\/api\/me$/, ({me}) => [200, {
+        user: {nickname: me.nickname, createdAt: me.created_at, isAdmin: isAdmin(me)}
+    }], {signedIn: true});
+
+    // GET /api/users?search=ab: up to 20 people whose nickname starts with
+    // "ab" (capitals don't matter), the exact nickname first. Public, like
+    // profiles, so people can find each other without signing in. Only people
+    // who posted a project are suggested, so nobody can collect everyone's
+    // nicknames; someone who posted nothing needs their exact nickname.
+    route('GET', /^\/api\/users$/, async ({req, url}) => {
+        if (!searchLimiter.hit(clientIp(req))) {
+            throw new HttpError(429, 'Too many searches. Wait a minute and try again');
+        }
+        const text = (url.searchParams.get('search') || '').trim();
+        if (text.length < MIN_SEARCH) throw new HttpError(400, `Type at least ${MIN_SEARCH} letters to search`);
+        if (text.length > 20 || !SEARCH_RE.test(text)) return [200, {users: []}];
+        const lower = text.toLowerCase();
+        // "_" is a wildcard in LIKE (any one character), so it's escaped to
+        // mean just "_". "!" as the escape character, because backslashes in
+        // SQL strings work differently in SQLite and PostgreSQL.
+        const pattern = `${lower.replace(/[!%_]/g, '!$&')}%`;
+        const rows = await db.all(`SELECT u.nickname,
+            (SELECT COUNT(*) FROM projects p WHERE p.owner_id = u.id) AS project_count
+            FROM users u WHERE u.nickname_lower LIKE ? ESCAPE '!'
+            AND (u.nickname_lower = ? OR EXISTS (SELECT 1 FROM projects q WHERE q.owner_id = u.id))
+            ORDER BY CASE WHEN u.nickname_lower = ? THEN 0 ELSE 1 END, u.nickname_lower
+            LIMIT ?`, [pattern, lower, lower, MAX_SEARCH_RESULTS]);
+        return [200, {
+            users: rows.map(row => ({nickname: row.nickname, projectCount: Number(row.project_count)}))
+        }];
+    });
 
     route('GET', /^\/api\/users\/([A-Za-z0-9_-]+)$/, async ({params}) => {
         const user = await requireUser(params[0]);
         const projects = await db.all(`SELECT ${PROJECT_COLUMNS} FROM projects p JOIN users u ON u.id = p.owner_id
             WHERE p.owner_id = ? ORDER BY p.updated_at DESC LIMIT 100`, [user.id]);
         const friends = await db.get('SELECT COUNT(*) AS count FROM friendships WHERE user_id = ?', [user.id]);
-        return [200, {
+        const profile = {
             user: {nickname: user.nickname, createdAt: user.created_at},
             friendCount: Number(friends.count),
             projects: projects.map(projectSummary)
-        }];
+        };
+        for (const hook of profileHooks) Object.assign(profile, await hook(user));
+        return [200, profile];
     });
 
     // ---- projects ---------------------------------------------------------
 
     route('GET', /^\/api\/projects$/, async ({url}) => {
         const offset = Math.max(0, Math.min(10000, parseInt(url.searchParams.get('offset'), 10) || 0));
+        const order = url.searchParams.get('sort') === 'loves' ?
+            'loves DESC, p.updated_at DESC' :
+            'p.updated_at DESC';
         const rows = await db.all(`SELECT ${PROJECT_COLUMNS} FROM projects p JOIN users u ON u.id = p.owner_id
-            ORDER BY p.updated_at DESC LIMIT ? OFFSET ?`, [PAGE_SIZE, offset]);
+            ORDER BY ${order} LIMIT ? OFFSET ?`, [PAGE_SIZE, offset]);
         return [200, {projects: rows.map(projectSummary)}];
     });
 
@@ -312,18 +392,20 @@ const createCommunityApi = ({db, log}) => {
         const title = cleanText(body.title, MAX_TITLE, 'title', true);
         const description = cleanText(body.description, MAX_DESCRIPTION, 'description', false);
         const data = decodeProjectData(body.data);
-        await checkQuota(me, data.length, 0);
         const now = Date.now();
-        const row = await db.get(`INSERT INTO projects (owner_id, title, description, data, size, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`, [me.id, title, description, data, data.length, now, now]);
+        const row = await withStorageLock(async t => {
+            await checkQuota(t, me, data.length, 0);
+            return t.get(`INSERT INTO projects (owner_id, title, description, data, size, created_at, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id`, [me.id, title, description, data, data.length, now, now]);
+        });
         return [201, {project: projectSummary(await getProjectRow(row.id))}];
     }, {signedIn: true, maxBody: PROJECT_BODY_BYTES});
 
-    route('GET', /^\/api\/projects\/(\d+)$/, async ({params}) => (
+    route('GET', /^\/api\/projects\/(\d{1,9})$/, async ({params}) => (
         [200, {project: projectSummary(await getProjectRow(Number(params[0])))}]
     ));
 
-    route('GET', /^\/api\/projects\/(\d+)\/file$/, async ({req, params, res}) => {
+    route('GET', /^\/api\/projects\/(\d{1,9})\/file$/, async ({req, params, res}) => {
         if (!downloadLimiter.hit(clientIp(req))) throw new HttpError(429, 'Too many downloads. Try again soon');
         const id = Number(params[0]);
         const meta = await db.get('SELECT updated_at FROM projects WHERE id = ?', [id]);
@@ -349,7 +431,7 @@ const createCommunityApi = ({db, log}) => {
         return null;
     });
 
-    route('PUT', /^\/api\/projects\/(\d+)$/, async ({me, body, params}) => {
+    route('PUT', /^\/api\/projects\/(\d{1,9})$/, async ({me, body, params}) => {
         const project = await getProjectRow(Number(params[0]));
         if (project.owner_id !== me.id) throw new HttpError(403, 'Only the person who posted this can change it');
         if (!postLimiter.hit(`u${me.id}`)) throw new HttpError(429, 'You saved a lot! Try again later');
@@ -363,18 +445,24 @@ const createCommunityApi = ({db, log}) => {
                 [title, description, now, project.id]);
         } else {
             const data = decodeProjectData(body.data);
-            await checkQuota(me, data.length, project.id);
-            await db.run('UPDATE projects SET title = ?, description = ?, data = ?, size = ?, updated_at = ? WHERE id = ?',
-                [title, description, data, data.length, now, project.id]);
+            await withStorageLock(async t => {
+                await checkQuota(t, me, data.length, project.id);
+                await t.run(
+                    'UPDATE projects SET title = ?, description = ?, data = ?, size = ?, updated_at = ? WHERE id = ?',
+                    [title, description, data, data.length, now, project.id]);
+            });
         }
         return [200, {project: projectSummary(await getProjectRow(project.id))}];
     }, {signedIn: true, maxBody: PROJECT_BODY_BYTES});
 
-    route('DELETE', /^\/api\/projects\/(\d+)$/, async ({me, params}) => {
+    route('DELETE', /^\/api\/projects\/(\d{1,9})$/, async ({me, params}) => {
         const project = await getProjectRow(Number(params[0]));
-        if (project.owner_id !== me.id) throw new HttpError(403, 'Only the person who posted this can delete it');
+        if (project.owner_id !== me.id && !isAdmin(me)) {
+            throw new HttpError(403, 'Only the person who posted this can delete it');
+        }
         await db.tx(async t => {
             await t.run('DELETE FROM studio_projects WHERE project_id = ?', [project.id]);
+            for (const hook of projectDeleteHooks) await hook(t, project.id);
             await t.run('DELETE FROM projects WHERE id = ?', [project.id]);
         });
         return [200, {ok: true}];
@@ -431,7 +519,7 @@ const createCommunityApi = ({db, log}) => {
         return [201, {status: 'requested'}];
     }, {signedIn: true});
 
-    route('POST', /^\/api\/friends\/requests\/(\d+)\/accept$/, async ({me, params}) => {
+    route('POST', /^\/api\/friends\/requests\/(\d{1,9})\/accept$/, async ({me, params}) => {
         limitActions(me);
         const request = await db.get('SELECT id, from_id FROM friend_requests WHERE id = ? AND to_id = ?',
             [Number(params[0]), me.id]);
@@ -440,7 +528,7 @@ const createCommunityApi = ({db, log}) => {
         return [200, {status: 'friends'}];
     }, {signedIn: true});
 
-    route('POST', /^\/api\/friends\/requests\/(\d+)\/decline$/, async ({me, params}) => {
+    route('POST', /^\/api\/friends\/requests\/(\d{1,9})\/decline$/, async ({me, params}) => {
         const request = await db.get('SELECT id, from_id, to_id FROM friend_requests WHERE id = ? AND (to_id = ? OR from_id = ?)',
             [Number(params[0]), me.id, me.id]);
         if (!request) return [200, {ok: true}];
@@ -498,7 +586,7 @@ const createCommunityApi = ({db, log}) => {
         return [201, {studio: {id: studio.id, title, description, owner: me.nickname, role: 'owner', createdAt: now}}];
     }, {signedIn: true});
 
-    route('GET', /^\/api\/studios\/(\d+)$/, async ({params}) => {
+    route('GET', /^\/api\/studios\/(\d{1,9})$/, async ({params}) => {
         const studio = await getStudio(Number(params[0]));
         const members = await db.all(`SELECT u.nickname, m.role FROM studio_members m JOIN users u ON u.id = m.user_id
             WHERE m.studio_id = ? ORDER BY m.joined_at`, [studio.id]);
@@ -518,7 +606,7 @@ const createCommunityApi = ({db, log}) => {
         }];
     });
 
-    route('POST', /^\/api\/studios\/(\d+)\/invites$/, async ({me, body, params}) => {
+    route('POST', /^\/api\/studios\/(\d{1,9})\/invites$/, async ({me, body, params}) => {
         limitActions(me);
         const studio = await getStudio(Number(params[0]));
         if (studio.owner_id !== me.id) throw new HttpError(403, 'Only the studio\'s owner can invite people');
@@ -531,7 +619,7 @@ const createCommunityApi = ({db, log}) => {
         return [201, {status: 'invited'}];
     }, {signedIn: true});
 
-    route('POST', /^\/api\/studios\/invites\/(\d+)\/accept$/, async ({me, params}) => {
+    route('POST', /^\/api\/studios\/invites\/(\d{1,9})\/accept$/, async ({me, params}) => {
         const invite = await db.get('SELECT id, studio_id FROM studio_invites WHERE id = ? AND to_id = ?',
             [Number(params[0]), me.id]);
         if (!invite) throw new HttpError(404, 'That invite isn\'t there anymore');
@@ -544,7 +632,7 @@ const createCommunityApi = ({db, log}) => {
         return [200, {status: 'member', studioId: invite.studio_id}];
     }, {signedIn: true});
 
-    route('POST', /^\/api\/studios\/invites\/(\d+)\/decline$/, async ({me, params}) => {
+    route('POST', /^\/api\/studios\/invites\/(\d{1,9})\/decline$/, async ({me, params}) => {
         const invite = await db.get('SELECT id, studio_id, from_id, to_id FROM studio_invites WHERE id = ? AND ' +
             '(to_id = ? OR from_id = ?)', [Number(params[0]), me.id, me.id]);
         if (!invite) return [200, {ok: true}];
@@ -553,7 +641,7 @@ const createCommunityApi = ({db, log}) => {
         return [200, {ok: true}];
     }, {signedIn: true});
 
-    route('POST', /^\/api\/studios\/(\d+)\/projects$/, async ({me, body, params}) => {
+    route('POST', /^\/api\/studios\/(\d{1,9})\/projects$/, async ({me, body, params}) => {
         limitActions(me);
         const studio = await getStudio(Number(params[0]));
         if (!await membership(studio.id, me.id)) throw new HttpError(403, 'Only studio members can add projects');
@@ -563,7 +651,7 @@ const createCommunityApi = ({db, log}) => {
         return [201, {status: 'added'}];
     }, {signedIn: true});
 
-    route('DELETE', /^\/api\/studios\/(\d+)\/projects\/(\d+)$/, async ({me, params}) => {
+    route('DELETE', /^\/api\/studios\/(\d{1,9})\/projects\/(\d{1,9})$/, async ({me, params}) => {
         const studio = await getStudio(Number(params[0]));
         const link = await db.get('SELECT added_by FROM studio_projects WHERE studio_id = ? AND project_id = ?',
             [studio.id, Number(params[1])]);
@@ -578,7 +666,7 @@ const createCommunityApi = ({db, log}) => {
         return [200, {ok: true}];
     }, {signedIn: true});
 
-    route('DELETE', /^\/api\/studios\/(\d+)\/members\/([A-Za-z0-9_-]+)$/, async ({me, params}) => {
+    route('DELETE', /^\/api\/studios\/(\d{1,9})\/members\/([A-Za-z0-9_-]+)$/, async ({me, params}) => {
         const studio = await getStudio(Number(params[0]));
         const other = await requireUser(params[1]);
         const leavingMyself = other.id === me.id;
@@ -592,7 +680,7 @@ const createCommunityApi = ({db, log}) => {
         return [200, {ok: true}];
     }, {signedIn: true});
 
-    route('DELETE', /^\/api\/studios\/(\d+)$/, async ({me, params}) => {
+    route('DELETE', /^\/api\/studios\/(\d{1,9})$/, async ({me, params}) => {
         const studio = await getStudio(Number(params[0]));
         if (studio.owner_id !== me.id) throw new HttpError(403, 'Only the studio\'s owner can delete it');
         await db.tx(async t => {
@@ -603,6 +691,37 @@ const createCommunityApi = ({db, log}) => {
         });
         return [200, {ok: true}];
     }, {signedIn: true});
+
+    // ---- code library, jams, loves and reports: one file each -------------
+
+    const tools = {
+        route,
+        db,
+        log,
+        HttpError,
+        auth,
+        clientIp,
+        cleanText,
+        isUniqueViolation,
+        // The server's owners: they may delete anything (see social.js).
+        isAdmin,
+        limitActions,
+        withStorageLock,
+        currentUser,
+        findUser,
+        requireUser,
+        getProjectRow,
+        projectSummary,
+        PROJECT_COLUMNS,
+        PAGE_SIZE,
+        MAX_TITLE,
+        MAX_DESCRIPTION,
+        // Runs in the same transaction when a project is deleted: (t, projectId) => ...
+        onProjectDelete: hook => projectDeleteHooks.push(hook),
+        // Adds to what a profile shows: async user => ({...})
+        addToProfile: hook => profileHooks.push(hook)
+    };
+    for (const feature of features) feature.register(tools);
 
     // ---- Ada, the AI helper ---------------------------------------------
 

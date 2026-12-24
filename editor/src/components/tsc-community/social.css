@@ -1,0 +1,85 @@
+/* Hearts, reports and sorting in the community dialog. */
+
+.sort {
+    display: flex;
+    gap: 0.4rem;
+    margin: 0.8rem 0 0.4rem;
+}
+
+.sort-button,
+.sort-active {
+    padding: 0.3rem 0.8rem;
+    border: 1px solid currentColor;
+    border-radius: 1rem;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.8rem;
+    opacity: 0.7;
+    cursor: pointer;
+}
+
+.sort-active {
+    font-weight: bold;
+    opacity: 1;
+}
+
+.love,
+.loved {
+    padding: 0.35rem 0.6rem;
+    border: 1px solid transparent;
+    border-radius: 0.5rem;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+}
+
+.love:hover,
+.loved {
+    border-color: #ff4d6d;
+}
+
+.love:disabled,
+.loved:disabled {
+    border-color: transparent;
+    cursor: default;
+}
+
+.love:focus-visible,
+.loved:focus-visible {
+    outline: 2px solid #ff4d6d;
+}
+
+.reported {
+    align-self: center;
+    font-size: 0.8rem;
+    opacity: 0.75;
+}
+
+.report-form {
+    flex-basis: 100%;
+    min-width: 14rem;
+    font-size: 0.8rem;
+    text-align: left;
+}
+
+.report-form textarea {
+    display: block;
+    width: 100%;
+    margin: 0.3rem 0;
+    resize: vertical;
+}
+
+.report-buttons {
+    display: flex;
+    gap: 0.4rem;
+    justify-content: flex-end;
+}
+
+.reason {
+    margin-top: 0.2rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

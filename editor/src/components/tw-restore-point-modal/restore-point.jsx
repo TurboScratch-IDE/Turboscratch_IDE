@@ -1,33 +1,30 @@
+/* eslint-disable react/no-multi-comp, valid-jsdoc */
+import classNames from 'classnames';
 import React from 'react';
 import PropTypes from 'prop-types';
-import {FormattedMessage, FormattedDate, FormattedTime, FormattedRelative} from 'react-intl';
 import bindAll from 'lodash.bindall';
 import styles from './restore-point-modal.css';
-import {formatBytes} from '../../lib/tw-bytes-utils';
 import RestorePointAPI from '../../lib/tw-restore-point-api';
+import {versionName} from '../../lib/tsc-versions/numbering';
+import {describeReason, describeTime} from '../../lib/tsc-versions/wording';
 import log from '../../lib/log';
 import exportIcon from './export.svg';
 import deleteIcon from './delete.svg';
+import noteIcon from './note.svg';
 
-// Browser support is not perfect yet
-const relativeTimeSupported = () => typeof Intl !== 'undefined' && typeof Intl.RelativeTimeFormat !== 'undefined';
+const MAX_NOTE_LENGTH = 200;
+/** More changes than this are shown when the version is clicked. */
+const MAX_CHANGES = 3;
 
-class RestorePoint extends React.Component {
+/** The picture of the stage, loaded when it's needed. */
+class Thumbnail extends React.Component {
     constructor (props) {
         super(props);
-        bindAll(this, [
-            'handleClickDelete',
-            'handleClickExport',
-            'handleClickLoad'
-        ]);
         this.state = {
-            thumbnail: null,
+            url: null,
             error: false
         };
         this.unmounted = false;
-
-        // should never change for the same restore point
-        this.totalSize = this.getTotalSize();
     }
 
     componentDidMount () {
@@ -36,147 +33,284 @@ class RestorePoint extends React.Component {
                 if (this.unmounted) {
                     URL.revokeObjectURL(url);
                 } else {
-                    this.setState({
-                        thumbnail: url
-                    });
+                    this.setState({url});
                 }
             })
             .catch(error => {
-                log.error(error);
+                log.warn(error);
                 if (!this.unmounted) {
-                    this.setState({
-                        error: true
-                    });
+                    this.setState({error: true});
                 }
             });
     }
 
     componentWillUnmount () {
-        if (this.state.thumbnail) {
-            URL.revokeObjectURL(this.state.thumbnail);
+        if (this.state.url) {
+            URL.revokeObjectURL(this.state.url);
         }
         this.unmounted = true;
     }
 
-    getTotalSize () {
-        let size = this.props.projectSize + this.props.thumbnailSize;
-        for (const assetSize of Object.values(this.props.assets)) {
-            size += assetSize;
-        }
-        return size;
+    render () {
+        return (
+            <span className={classNames(styles.thumbnailContainer, this.props.className)}>
+                {this.state.error ? (
+                    <span className={styles.thumbnailPlaceholder}>
+                        {'?'}
+                    </span>
+                ) : this.state.url ? (
+                    <img
+                        className={styles.thumbnailImage}
+                        src={this.state.url}
+                        alt=""
+                        draggable={false}
+                    />
+                ) : null}
+            </span>
+        );
+    }
+}
+
+Thumbnail.propTypes = {
+    className: PropTypes.string,
+    id: PropTypes.number.isRequired
+};
+
+/** What changed since the version before, as short lines. */
+const Changes = ({version, max}) => {
+    const {changes, changedSince, isFirst} = version;
+    if (isFirst) {
+        return (
+            <span className={styles.change}>
+                {version.number === 1 ? 'First version' : 'Oldest version that is left'}
+            </span>
+        );
+    }
+    if (!changes) return null;
+    if (changes.length === 0) return <span className={styles.change}>{'Nothing big changed'}</span>;
+    // "and 1 more" takes as much room as the line itself.
+    const shown = changes.length > max + 1 ? changes.slice(0, max) : changes;
+    return (
+        <React.Fragment>
+            {changedSince !== null && (
+                <span className={styles.changedSince}>{`Changed since ${versionName(changedSince)}:`}</span>
+            )}
+            {shown.map((change, index) => (
+                <span
+                    className={styles.change}
+                    key={index}
+                >
+                    {change}
+                </span>
+            ))}
+            {shown.length < changes.length && (
+                <span className={styles.moreChanges}>{`and ${changes.length - shown.length} more changes`}</span>
+            )}
+        </React.Fragment>
+    );
+};
+
+Changes.propTypes = {
+    max: PropTypes.number.isRequired,
+    version: PropTypes.shape({
+        changes: PropTypes.arrayOf(PropTypes.string),
+        changedSince: PropTypes.number,
+        isFirst: PropTypes.bool,
+        number: PropTypes.number
+    }).isRequired
+};
+
+/** One version in the list. */
+class RestorePoint extends React.Component {
+    constructor (props) {
+        super(props);
+        bindAll(this, [
+            'handleChangeNote',
+            'handleClickDelete',
+            'handleClickExport',
+            'handleClickLoad',
+            'handleClickNote',
+            'handleNoteKeyDown',
+            'handleSaveNote'
+        ]);
+        this.state = {
+            // The note while it's being edited, or null
+            note: null
+        };
     }
 
-    handleClickDelete (e) {
-        e.stopPropagation();
-        this.props.onClickDelete(this.props.id);
+    handleClickDelete () {
+        this.props.onClickDelete(this.props.version);
     }
 
-    handleClickExport (e) {
-        e.stopPropagation();
-        this.props.onClickExport(this.props.id);
+    handleClickExport () {
+        this.props.onClickExport(this.props.version.id);
     }
 
     handleClickLoad () {
-        this.props.onClickLoad(this.props.id);
+        this.props.onClickLoad(this.props.version);
+    }
+
+    handleClickNote () {
+        this.setState(state => ({
+            note: state.note === null ? this.props.version.note : null
+        }));
+    }
+
+    handleChangeNote (e) {
+        this.setState({note: e.target.value});
+    }
+
+    handleSaveNote (e) {
+        e.preventDefault();
+        this.props.onChangeNote(this.props.version.id, this.state.note.trim());
+        this.setState({note: null});
+    }
+
+    handleNoteKeyDown (e) {
+        if (e.key === 'Escape') {
+            // Only stop editing the note, don't close the whole dialog.
+            e.stopPropagation();
+            this.setState({note: null});
+        }
     }
 
     render () {
-        const createdDate = new Date(this.props.created * 1000);
+        const {isCurrent, isExporting, now, version} = this.props;
+        const name = versionName(version.number);
+        const time = describeTime(version.created, now);
         return (
-            <div
-                tabIndex={0}
-                role="button"
-                className={styles.restorePoint}
-                onClick={this.handleClickLoad}
+            <li
+                className={classNames(styles.restorePoint, {
+                    [styles.currentRestorePoint]: isCurrent
+                })}
             >
-                <div className={styles.thumbnailContainer}>
-                    {this.state.error ? (
-                        <span className={styles.thumbnailPlaceholder}>
-                            {'?'}
+                <button
+                    className={styles.restorePointMain}
+                    type="button"
+                    data-version={version.number}
+                    onClick={this.handleClickLoad}
+                >
+                    <Thumbnail id={version.id} />
+                    <span className={styles.restorePointText}>
+                        <span className={styles.restorePointTop}>
+                            <span className={styles.restorePointTitle}>{name}</span>
+                            {isCurrent && <span className={styles.badge}>{'You are here'}</span>}
+                            <span
+                                className={styles.time}
+                                title={time.exact}
+                            >
+                                {`${time.ago} (${time.exact})`}
+                            </span>
                         </span>
-                    ) : this.state.thumbnail ? (
+                        {version.note && <span className={styles.note}>{version.note}</span>}
+                        <Changes
+                            max={MAX_CHANGES}
+                            version={version}
+                        />
+                        {describeReason(version).map(reason => (
+                            <span
+                                className={styles.reason}
+                                key={reason}
+                            >
+                                {reason}
+                            </span>
+                        ))}
+                    </span>
+                </button>
+
+                <span className={styles.restorePointButtons}>
+                    <button
+                        aria-expanded={this.state.note !== null}
+                        aria-label={`${version.note ? 'Change' : 'Add'} the note of version ${name}`}
+                        className={styles.restorePointButton}
+                        title={version.note ? 'Change the note' : 'Add a note'}
+                        type="button"
+                        onClick={this.handleClickNote}
+                    >
                         <img
-                            className={styles.thumbnailImage}
-                            src={this.state.thumbnail}
+                            src={noteIcon}
+                            alt=""
                             draggable={false}
                         />
-                    ) : null}
-                </div>
-
-                <div>
-                    <div className={styles.restorePointTitle}>
-                        {this.props.title}
-                    </div>
-
-                    <div>
-                        {relativeTimeSupported() && (
-                            <span>
-                                <FormattedRelative value={createdDate} />
-                                {' ('}
-                            </span>
-                        )}
-                        <FormattedDate value={createdDate} />
-                        {', '}
-                        <FormattedTime value={createdDate} />
-                        {relativeTimeSupported() && ')'}
-                    </div>
-
-                    <div>
-                        {formatBytes(this.totalSize)}
-                        {', '}
-                        <FormattedMessage
-                            defaultMessage="{n} assets"
-                            // eslint-disable-next-line max-len
-                            description="Describes how many assets (costumes and images) are in a restore point. {n} is replaced with a number like 406"
-                            id="tw.restorePoints.assets"
-                            values={{
-                                n: Object.keys(this.props.assets).length
-                            }}
-                        />
-                    </div>
-                </div>
-
-                <div className={styles.restorePointButtons}>
+                    </button>
                     <button
+                        aria-label={`Download version ${name} as a file`}
                         className={styles.restorePointButton}
+                        disabled={isExporting}
+                        title="Download as a file"
+                        type="button"
                         onClick={this.handleClickExport}
-                        disabled={this.props.isExporting}
                     >
                         <img
                             src={exportIcon}
-                            alt="Export"
+                            alt=""
                             draggable={false}
                         />
                     </button>
-
                     <button
+                        aria-label={`Delete version ${name}`}
                         className={styles.restorePointButton}
+                        disabled={isExporting}
+                        title="Delete this version"
+                        type="button"
                         onClick={this.handleClickDelete}
-                        disabled={this.props.isExporting}
                     >
                         <img
                             src={deleteIcon}
-                            alt="Delete"
+                            alt=""
                             draggable={false}
                         />
                     </button>
-                </div>
-            </div>
+                </span>
+
+                {this.state.note !== null && (
+                    <form
+                        className={styles.noteForm}
+                        onSubmit={this.handleSaveNote}
+                    >
+                        <input
+                            aria-label={`Note for version ${name}`}
+                            autoFocus
+                            className={styles.input}
+                            maxLength={MAX_NOTE_LENGTH}
+                            placeholder="Like: the jumping works!"
+                            value={this.state.note}
+                            onChange={this.handleChangeNote}
+                            onKeyDown={this.handleNoteKeyDown}
+                        />
+                        <button
+                            className={styles.primaryButton}
+                            type="submit"
+                        >
+                            {'Save note'}
+                        </button>
+                    </form>
+                )}
+            </li>
         );
     }
 }
 
 RestorePoint.propTypes = {
-    id: PropTypes.number.isRequired,
-    title: PropTypes.string.isRequired,
-    created: PropTypes.number.isRequired,
-    projectSize: PropTypes.number.isRequired,
-    thumbnailSize: PropTypes.number.isRequired,
-    assets: PropTypes.shape({}).isRequired, // Record<string, number>
+    isCurrent: PropTypes.bool.isRequired,
     isExporting: PropTypes.bool.isRequired,
+    now: PropTypes.number.isRequired,
+    version: PropTypes.shape({
+        id: PropTypes.number.isRequired,
+        number: PropTypes.number.isRequired,
+        created: PropTypes.number.isRequired,
+        note: PropTypes.string
+    }).isRequired,
+    onChangeNote: PropTypes.func.isRequired,
     onClickDelete: PropTypes.func.isRequired,
     onClickExport: PropTypes.func.isRequired,
     onClickLoad: PropTypes.func.isRequired
 };
 
-export default RestorePoint;
+export {
+    RestorePoint as default,
+    Changes,
+    Thumbnail,
+    MAX_NOTE_LENGTH
+};

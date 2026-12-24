@@ -448,6 +448,12 @@ class Blocks extends React.Component {
             const stageCostumes = stage.getCostumes();
             const targetCostumes = target.getCostumes();
             const targetSounds = target.getSounds();
+            // The stage can only clone sprites, so there "create clone of [ v] with
+            // costume [ v]" starts with a costume of the first sprite, not a backdrop.
+            const cloned = target.isStage ?
+                runtime.targets.find(i => i.isOriginal && !i.isStage) || target :
+                target;
+            const clonedCostumes = cloned.getCostumes();
             const dynamicBlocksXML = injectExtensionCategoryTheme(
                 this.props.vm.runtime.getBlocksXML(target),
                 this.props.theme
@@ -456,7 +462,8 @@ class Blocks extends React.Component {
                 targetCostumes[targetCostumes.length - 1].name,
                 stageCostumes[stageCostumes.length - 1].name,
                 targetSounds.length > 0 ? targetSounds[targetSounds.length - 1].name : '',
-                this.props.theme.getBlockColors()
+                this.props.theme.getBlockColors(),
+                clonedCostumes[clonedCostumes.length - 1].name
             );
         } catch {
             return null;

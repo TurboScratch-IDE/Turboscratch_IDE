@@ -112,9 +112,9 @@ const InvalidProjectModal = props => (
             <p>
                 <FormattedMessage
                     // eslint-disable-next-line max-len
-                    defaultMessage="You may be able to recover an older version of the project from automatic restore points or other backups."
+                    defaultMessage="Maybe the version saver still has an older version of this project."
                     description="Part of modal that appears when a project could not be loaded."
-                    id="tw.invalidProject.options"
+                    id="tsc.invalidProject.options"
                 />
             </p>
 
@@ -123,10 +123,10 @@ const InvalidProjectModal = props => (
                 onClick={props.onClickRestorePoints}
             >
                 <FormattedMessage
-                    defaultMessage="View Restore Points"
+                    defaultMessage="Open the version saver"
                     // eslint-disable-next-line max-len
-                    description="Part of modal that appears when a project could not be loaded. This is a button that opens the restore point menu."
-                    id="tw.invalidProject.restorePoints"
+                    description="Part of modal that appears when a project could not be loaded. This is a button that opens the version saver."
+                    id="tsc.invalidProject.versions"
                 />
             </button>
         </div>

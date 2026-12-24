@@ -1,0 +1,283 @@
+/*
+ * Copyright 2019 Google Inc.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import groovy.xml.MarkupBuilder
+
+plugins {
+    id 'com.android.application'
+}
+
+def twaManifest = [
+    applicationId: 'io.github.turboscratch_ide.app',
+    hostName: 'turboscratch-ide.github.io', // The domain being opened in the TWA.
+    launchUrl: '/Turboscratch_IDE/editor.html', // The start path for the TWA. Must be relative to the domain.
+    name: 'TurboScratch IDE', // The application name.
+    launcherName: 'TurboScratch', // The name shown on the Android Launcher.
+    themeColor: '#0B7F76', // The color used for the status bar.
+    themeColorDark: '#0B7F76', // The color used for the dark status bar.
+    navigationColor: '#0B7F76', // The color used for the navigation bar.
+    navigationColorDark: '#0B7F76', // The color used for the dark navbar.
+    navigationDividerColor: '#0B7F76', // The navbar divider color.
+    navigationDividerColorDark: '#0B7F76', // The dark navbar divider color.
+    backgroundColor: '#FFFFFF', // The color used for the splash screen background.
+    enableNotifications: false, // Set to true to enable notification delegation.
+    // Every shortcut must include the following fields:
+    // - name: String that will show up in the shortcut.
+    // - short_name: Shorter string used if |name| is too long.
+    // - url: Absolute path of the URL to launch the app with (e.g '/create').
+    // - icon: Name of the resource in the drawable folder to use as an icon.
+    shortcuts: [],
+    // The duration of fade out animation in milliseconds to be played when removing splash screen.
+    splashScreenFadeOutDuration: 300,
+    generatorApp: 'bubblewrap-core', // Application that generated the Android Project
+    // The fallback strategy for when Trusted Web Activity is not available. Possible values are
+    // 'customtabs' and 'webview'.
+    fallbackType: 'customtabs',
+    enableSiteSettingsShortcut: 'true',
+    orientation: 'any',
+]
+
+// ---- TurboScratch IDE (added after generating, see android/README.md) ----
+
+// The version comes from desktop/package.json, so the Android app and the
+// desktop apps always have the same version number.
+def tscVersionName = new groovy.json.JsonSlurper()
+        .parse(rootProject.file('../desktop/package.json')).version.toString()
+
+// Android only installs an update when its versionCode is bigger, so it is
+// made from the version: major * 1000000 + minor * 10000 + patch * 100, plus
+// 99 for a normal version or, for a pre-release, the number it ends in:
+// 1.0.0 -> 1000099, 1.1.0-beta -> 1010000, 1.1.0-beta.2 -> 1010002,
+// 1.1.0 -> 1010099.
+def tscVersionCodeFor = { String version ->
+    def match = version =~ /^(\d+)\.(\d+)\.(\d+)(-[0-9A-Za-z.-]+)?$/
+    if (!match.matches()) {
+        throw new GradleException("The version in desktop/package.json (" + version + ") must look " +
+                "like 1.2.3, or 1.2.3-beta.4 for a pre-release.")
+    }
+    int major = match.group(1) as int
+    int minor = match.group(2) as int
+    int patch = match.group(3) as int
+    boolean preRelease = match.group(4) != null
+    def number = preRelease ? (match.group(4) =~ /(\d+)$/) : null
+    int last = preRelease ? (number.find() ? (number.group(1) as int) : 0) : 99
+    if (major > 2099 || minor > 99 || patch > 99 || (preRelease && last > 98)) {
+        throw new GradleException("The version " + version + " is too big for an Android versionCode " +
+                "(at most 2099.99.99, and pre-release numbers up to 98).")
+    }
+    return major * 1000000 + minor * 10000 + patch * 100 + last
+}
+def tscVersionCode = tscVersionCodeFor(tscVersionName)
+
+// Release signing. The key file and its passwords come ONLY from environment
+// variables (or -P Gradle properties) that the GitHub workflow sets from
+// secrets. Nothing secret is ever written in this project.
+//   ANDROID_KEYSTORE_FILE      path to the .p12 key file
+//   ANDROID_KEYSTORE_PASSWORD  its password
+//   ANDROID_KEY_ALIAS          the key's name inside the file
+//   ANDROID_KEY_PASSWORD       the key's password (the same one for a .p12)
+// Without ANDROID_KEYSTORE_FILE the release APK is not signed, unless
+// ANDROID_TEST_SIGNING=true: then it is signed with the Android debug key,
+// for test builds only (it can't update a real install).
+def tscSetting = { String name ->
+    def value = project.findProperty(name) ?: System.getenv(name)
+    return value ? value.toString() : null
+}
+def tscKeystoreFile = tscSetting('ANDROID_KEYSTORE_FILE')
+def tscTestSigning = tscSetting('ANDROID_TEST_SIGNING') == 'true'
+if (tscKeystoreFile) {
+    def missing = ['ANDROID_KEYSTORE_PASSWORD', 'ANDROID_KEY_ALIAS', 'ANDROID_KEY_PASSWORD'].findAll { !tscSetting(it) }
+    if (!missing.isEmpty()) {
+        throw new GradleException("ANDROID_KEYSTORE_FILE is set, but these are missing: " + missing.join(', '))
+    }
+    if (!file(tscKeystoreFile).isFile()) {
+        throw new GradleException("ANDROID_KEYSTORE_FILE doesn't point to a file.")
+    }
+}
+// ---- end of TurboScratch IDE additions ----
+
+android {
+    compileSdkVersion 36
+    namespace "io.github.turboscratch_ide.app"
+    defaultConfig {
+        applicationId "io.github.turboscratch_ide.app"
+        minSdkVersion 24
+        targetSdkVersion 36
+        versionCode tscVersionCode
+        versionName tscVersionName
+
+        // The name for the application
+        resValue "string", "appName", twaManifest.name
+
+        // The name for the application on the Android Launcher
+        resValue "string", "launcherName", twaManifest.launcherName
+
+        // The URL that will be used when launching the TWA from the Android Launcher
+        def launchUrl = "https://" + twaManifest.hostName + twaManifest.launchUrl
+        resValue "string", "launchUrl", launchUrl
+
+        
+
+        
+
+        
+            // This is used by Meta Quest.
+            resValue "string", "fullScopeUrl", 'https://turboscratch-ide.github.io/Turboscratch_IDE/'
+        
+
+        
+
+        // The hostname is used when building the intent-filter, so the TWA is able to
+        // handle Intents to open host url of the application.
+        resValue "string", "hostName", twaManifest.hostName
+
+        // This attribute sets the status bar color for the TWA. It can be either set here or in
+        // `res/values/colors.xml`. Setting in both places is an error and the app will not
+        // compile. If not set, the status bar color defaults to #FFFFFF - white.
+        resValue "color", "colorPrimary", twaManifest.themeColor
+
+        // This attribute sets the dark status bar color for the TWA. It can be either set here or in
+        // `res/values/colors.xml`. Setting in both places is an error and the app will not
+        // compile. If not set, the status bar color defaults to #000000 - white.
+        resValue "color", "colorPrimaryDark", twaManifest.themeColorDark
+
+        // This attribute sets the navigation bar color for the TWA. It can be either set here or
+        // in `res/values/colors.xml`. Setting in both places is an error and the app will not
+        // compile. If not set, the navigation bar color defaults to #FFFFFF - white.
+        resValue "color", "navigationColor", twaManifest.navigationColor
+
+        // This attribute sets the dark navigation bar color for the TWA. It can be either set here
+        // or in `res/values/colors.xml`. Setting in both places is an error and the app will not
+        // compile. If not set, the navigation bar color defaults to #000000 - black.
+        resValue "color", "navigationColorDark", twaManifest.navigationColorDark
+
+        // This attribute sets the navbar divider color for the TWA. It can be either 
+        // set here or in `res/values/colors.xml`. Setting in both places is an error and the app 
+        // will not compile. If not set, the divider color defaults to #00000000 - transparent.
+        resValue "color", "navigationDividerColor", twaManifest.navigationDividerColor
+
+        // This attribute sets the dark navbar divider color for the TWA. It can be either 
+        // set here or in `res/values/colors.xml`. Setting in both places is an error and the 
+        //app will not compile. If not set, the divider color defaults to #000000 - black.
+        resValue "color", "navigationDividerColorDark", twaManifest.navigationDividerColorDark
+
+        // Sets the color for the background used for the splash screen when launching the
+        // Trusted Web Activity.
+        resValue "color", "backgroundColor", twaManifest.backgroundColor
+
+        // Defines a provider authority for the Splash Screen
+        resValue "string", "providerAuthority", twaManifest.applicationId + '.fileprovider'
+
+        // The enableNotification resource is used to enable or disable the
+        // TrustedWebActivityService, by changing the android:enabled and android:exported
+        // attributes
+        resValue "bool", "enableNotification", twaManifest.enableNotifications.toString()
+
+        twaManifest.shortcuts.eachWithIndex { shortcut, index ->
+            resValue "string", "shortcut_name_$index", "$shortcut.name"
+            resValue "string", "shortcut_short_name_$index", "$shortcut.short_name"
+        }
+
+        // The splashScreenFadeOutDuration resource is used to set the duration of fade out animation in milliseconds
+        // to be played when removing splash screen. The default is 0 (no animation).
+        resValue "integer", "splashScreenFadeOutDuration", twaManifest.splashScreenFadeOutDuration.toString()
+
+        resValue "string", "generatorApp", twaManifest.generatorApp
+
+        resValue "string", "fallbackType", twaManifest.fallbackType
+
+        resValue "bool", "enableSiteSettingsShortcut", twaManifest.enableSiteSettingsShortcut
+        resValue "string", "orientation", twaManifest.orientation
+
+        
+    }
+    signingConfigs {
+        if (tscKeystoreFile) {
+            release {
+                storeFile file(tscKeystoreFile)
+                storeType 'pkcs12'
+                storePassword tscSetting('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias tscSetting('ANDROID_KEY_ALIAS')
+                keyPassword tscSetting('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled true
+            if (tscKeystoreFile) {
+                signingConfig signingConfigs.release
+            } else if (tscTestSigning) {
+                signingConfig signingConfigs.debug
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    lintOptions {
+        checkReleaseBuilds false
+    }
+}
+
+task generateShorcutsFile {
+    assert twaManifest.shortcuts.size() < 5, "You can have at most 4 shortcuts."
+    twaManifest.shortcuts.eachWithIndex { s, i ->
+        assert s.name != null, 'Missing `name` in shortcut #' + i
+        assert s.short_name != null, 'Missing `short_name` in shortcut #' + i
+        assert s.url != null, 'Missing `icon` in shortcut #' + i
+        assert s.icon != null, 'Missing `url` in shortcut #' + i
+    }
+
+    def shortcutsFile = new File("$projectDir/src/main/res/xml", "shortcuts.xml")
+
+    def xmlWriter = new StringWriter()
+    def xmlMarkup = new MarkupBuilder(new IndentPrinter(xmlWriter, "    ", true))
+
+    xmlMarkup
+        .'shortcuts'('xmlns:android': 'http://schemas.android.com/apk/res/android') {
+            twaManifest.shortcuts.eachWithIndex { s, i ->
+                'shortcut'(
+                        'android:shortcutId': 'shortcut' + i,
+                        'android:enabled': 'true',
+                        'android:icon': '@drawable/' + s.icon,
+                        'android:shortcutShortLabel': '@string/shortcut_short_name_' + i,
+                        'android:shortcutLongLabel': '@string/shortcut_name_' + i) {
+                    'intent'(
+                            'android:action': 'android.intent.action.MAIN',
+                            'android:targetPackage': twaManifest.applicationId,
+                            'android:targetClass': twaManifest.applicationId + '.LauncherActivity',
+                            'android:data': s.url)
+                    'categories'('android:name': 'android.intent.category.LAUNCHER')
+                }
+            }
+        }
+    shortcutsFile.text = xmlWriter.toString() + '\n'
+}
+
+preBuild.dependsOn(generateShorcutsFile)
+
+repositories {
+    
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    
+        implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+    
+}

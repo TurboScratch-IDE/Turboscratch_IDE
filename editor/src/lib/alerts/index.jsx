@@ -193,9 +193,9 @@ const alerts = [
         clearList: ['twRestorePointSuccess', 'twRestorePointError'],
         content: (
             <FormattedMessage
-                defaultMessage="Creating restore point…"
-                description="Menu bar message indicating that a restore point is being automatically created"
-                id="tw.alerts.creatingRestorePoint"
+                defaultMessage="Saving a version…"
+                description="Menu bar message indicating that a version of the project is being automatically saved"
+                id="tsc.alerts.savingVersion"
             />
         ),
         iconSpinner: true,
@@ -207,10 +207,10 @@ const alerts = [
         clearList: ['twCreatingRestorePoint', 'twRestorePointError'],
         content: (
             <FormattedMessage
-                defaultMessage="Access restore points in &quot;File&quot;"
+                defaultMessage="Saved in Versions"
                 // eslint-disable-next-line max-len
-                description="Menu bar message indicating that a restore point was successfully created. File refers to the file dropdown menu."
-                id="tw.alerts.restorePointSuccess"
+                description="Menu bar message indicating that a version of the project was successfully saved. Versions refers to the menu bar button."
+                id="tsc.alerts.versionSaved"
             />
         ),
         iconURL: successImage,
@@ -223,10 +223,9 @@ const alerts = [
         clearList: ['twCreatingRestorePoint', 'twRestorePointSuccess'],
         content: (
             <FormattedMessage
-                defaultMessage="Could not create restore point"
-                // eslint-disable-next-line max-len
-                description="Menu bar message indicating that a restore point could not be created."
-                id="tw.alerts.restorePointError"
+                defaultMessage="Could not save a version"
+                description="Menu bar message indicating that a version of the project could not be saved."
+                id="tsc.alerts.versionError"
             />
         ),
         iconURL: successImage,

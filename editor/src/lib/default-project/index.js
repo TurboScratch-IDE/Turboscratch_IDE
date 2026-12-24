@@ -1,9 +1,12 @@
 import projectData from './project-data';
+import {platypusCostumeA, platypusCostumeB, platypusSound} from '../libraries/tsc-library';
 
 /* eslint-disable import/no-unresolved */
 import overrideDefaultProject from '!arraybuffer-loader!./override-default-project.sb3';
 import backdrop from '!raw-loader!./cd21514d0531fdffb22204e0ec5ed84a.svg';
 import costume1 from '!raw-loader!./platypus.svg';
+import costume2 from '!raw-loader!./platypus-b.svg';
+import sound1 from '!arraybuffer-loader!./platypus.wav';
 /* eslint-enable import/no-unresolved */
 import {TextEncoder} from '../tw-text-encoder';
 
@@ -37,10 +40,20 @@ const defaultProject = translator => {
         dataFormat: 'SVG',
         data: encoder.encode(backdrop)
     }, {
-        id: 'f03cceae15b2cff8e23a7da15918f906',
+        id: platypusCostumeA.assetId,
         assetType: 'ImageVector',
         dataFormat: 'SVG',
         data: encoder.encode(costume1)
+    }, {
+        id: platypusCostumeB.assetId,
+        assetType: 'ImageVector',
+        dataFormat: 'SVG',
+        data: encoder.encode(costume2)
+    }, {
+        id: platypusSound.assetId,
+        assetType: 'Sound',
+        dataFormat: 'WAV',
+        data: new Uint8Array(sound1)
     }];
 };
 

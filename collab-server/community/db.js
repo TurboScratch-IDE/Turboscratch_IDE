@@ -12,6 +12,7 @@
 
 const path = require('path');
 const fs = require('fs');
+const features = [require('./code'), require('./jams'), require('./social')];
 
 const SCHEMA = [
     `CREATE TABLE IF NOT EXISTS users (
@@ -97,7 +98,8 @@ const SCHEMA = [
         turns INTEGER NOT NULL DEFAULT 0,
         tokens {{BIGINT}} NOT NULL DEFAULT 0,
         PRIMARY KEY (usage_key, day)
-    )`
+    )`,
+    ...features.flatMap(feature => feature.SCHEMA)
 ];
 
 const DIALECT_TYPES = {
