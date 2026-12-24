@@ -60,6 +60,29 @@ class ApiError extends Error {
     }
 }
 
+// Some tunnels (like playit.gg's HTTPS tunnels) drop a share of the new connections
+// browsers make. Trying again nearly always works. Rooms do the same, see
+// FIRST_CONNECT_RETRY_DELAYS_MS in tsc-collab/session.js.
+const RETRY_DELAYS_MS = [300, 800, 1500];
+// The browser keeps using a connection that works, at least this long.
+const CONNECTION_STAYS_MS = 30 * 1000;
+let lastAnswer = -Infinity;
+const noteAnswer = () => {
+    lastAnswer = Date.now();
+};
+
+/** Only for GET: something that changes things could then happen twice. */
+const getWithRetries = async (url, options) => {
+    for (const delay of RETRY_DELAYS_MS) {
+        try {
+            return await fetch(url, options);
+        } catch (e) {
+            await new Promise(resolve => setTimeout(resolve, delay));
+        }
+    }
+    return fetch(url, options);
+};
+
 const request = async (method, path, body) => {
     const base = getApiBase();
     if (!base) {
@@ -73,7 +96,14 @@ const request = async (method, path, body) => {
     if (body) options.body = JSON.stringify(body);
     let res;
     try {
-        res = await fetch(`${base}${path}`, options);
+        if (method === 'GET') {
+            res = await getWithRetries(`${base}${path}`, options);
+        } else {
+            // This is sent only once, so first make sure there's a connection that works.
+            if (Date.now() - lastAnswer > CONNECTION_STAYS_MS) await getWithRetries(`${base}/health`);
+            res = await fetch(`${base}${path}`, options);
+        }
+        noteAnswer();
     } catch (e) {
         throw new ApiError(0, `Couldn't reach the TurboScratch server (${base}). ` +
             'If it\'s a free server that was asleep, wait a minute and try again.');
