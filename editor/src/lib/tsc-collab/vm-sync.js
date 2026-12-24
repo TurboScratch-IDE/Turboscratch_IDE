@@ -1099,6 +1099,11 @@ class VMSync {
             'reorderCostume', 'reorderSound'].indexOf(op.method) !== -1) {
             vm.emitTargetsUpdate();
         }
+        // The VM changes the name in all blocks that use it, but only in the project. Without
+        // this, the blocks on screen keep the old name, and copying one would bring it back.
+        if (['renameSprite', 'renameCostume', 'renameSound'].indexOf(op.method) !== -1) {
+            this.refreshWorkspaceSoon();
+        }
     }
 
     async applyExtension (url) {

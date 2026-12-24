@@ -1,0 +1,284 @@
+/* Game jams in the community dialog. Buttons, inputs and cards come from community-modal.css. */
+@import "../../css/colors.css";
+
+.top {
+    display: flex;
+    gap: 0.75rem;
+    align-items: flex-start;
+    justify-content: space-between;
+}
+
+/* A jam's name in a list. Long ones get a second line. */
+.jam-title {
+    max-width: 100%;
+    font-size: 0.95rem;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+}
+
+/* How much time is left, or what is happening. */
+.status {
+    flex-shrink: 0;
+    padding: 0.2rem 0.6rem;
+    border-radius: 1rem;
+    font-size: 0.75rem;
+    font-weight: bold;
+    white-space: nowrap;
+    background: rgba(128, 128, 128, 0.25);
+}
+
+.status-running {
+    color: white;
+    background: #0b7a63;
+}
+
+.status-coming {
+    color: white;
+    background: #2f6fb5;
+}
+
+.status-judging {
+    color: #3d2b00;
+    background: #ffc53d;
+}
+
+.won {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.7rem 0.9rem;
+    margin: 0.5rem 0;
+    border-radius: 0.75rem;
+    color: #3d2b00;
+    background: linear-gradient(135deg, #ffe08a, #ffc53d);
+    line-height: 1.4;
+}
+
+.won-text {
+    flex: 1;
+    min-width: 12rem;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+}
+
+/* The normal grey button is hard to read on gold when the theme is dark. */
+.won-button {
+    padding: 0.45rem 0.8rem;
+    border: none;
+    border-radius: 0.6rem;
+    color: #3d2b00;
+    background: rgba(255, 255, 255, 0.65);
+    font: inherit;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.won-button:hover {
+    background: white;
+}
+
+/* Text people wrote: keeps their line breaks, and long words don't stick out. */
+.text {
+    margin: 0 0 0.5rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+}
+
+.theme {
+    font-size: 1rem;
+}
+
+.prize {
+    display: flex;
+    gap: 0.6rem;
+    align-items: flex-start;
+    padding: 0.55rem 0.75rem;
+    border-radius: 0.75rem;
+    background: $ui-black-transparent;
+}
+
+.medal {
+    flex-shrink: 0;
+    font-size: 1.4rem;
+    line-height: 1.2;
+}
+
+.grow {
+    flex: 1;
+    min-width: 0;
+}
+
+.secret {
+    margin-top: 0.4rem;
+    padding: 0.5rem 0.7rem;
+    border: 1px dashed currentColor;
+    border-radius: 0.6rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+}
+
+.entry {
+    padding: 0.65rem 0.8rem;
+    border-radius: 0.75rem;
+    background: $ui-black-transparent;
+}
+
+.winner {
+    box-shadow: inset 0 0 0 2px #ffc53d;
+}
+
+.entry-top {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+}
+
+.warning {
+    margin-top: 0.35rem;
+    font-size: 0.8rem;
+    font-weight: bold;
+    line-height: 1.4;
+}
+
+.stars {
+    color: #c98a00;
+    font-size: 1.05rem;
+    letter-spacing: 0.05em;
+}
+
+.comment {
+    margin-top: 0.3rem;
+    padding-left: 0.7rem;
+    border-left: 3px solid $looks-transparent;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+}
+
+.review {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-top: 0.6rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid $ui-black-transparent;
+}
+
+.review-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    align-items: center;
+}
+
+.check {
+    display: flex;
+    gap: 0.4rem;
+    align-items: center;
+    cursor: pointer;
+}
+
+.star-button {
+    padding: 0 0.1rem;
+    border: none;
+    background: none;
+    color: #c98a00;
+    font-size: 1.5rem;
+    line-height: 1.2;
+    cursor: pointer;
+}
+
+.star-button:focus-visible {
+    outline: 2px solid $looks-secondary;
+    border-radius: 0.3rem;
+}
+
+.saved {
+    font-size: 0.8rem;
+    opacity: 0.75;
+}
+
+.small-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    resize: vertical;
+}
+
+/* A box for the things you can do: enter, or pick the winners. */
+.box {
+    margin: 0.75rem 0;
+    padding: 0.8rem 0.9rem;
+    border-radius: 0.75rem;
+    border: 1px solid $looks-transparent;
+    background: $looks-light-transparent;
+}
+
+.box .label-row {
+    display: flex;
+    gap: 0.6rem;
+    align-items: center;
+    margin-bottom: 0.4rem;
+}
+
+.pick-name {
+    flex-shrink: 0;
+    width: 7rem;
+    font-weight: bold;
+}
+
+.box-title {
+    margin: 0 0 0.4rem;
+    font-size: 1rem;
+}
+
+.prize-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.prize-fields + .prize-fields {
+    margin-top: 0.9rem;
+}
+
+/* The buttons at the bottom of a jam. The report form gets a line of its own. */
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+    justify-content: flex-end;
+    margin-top: 1rem;
+}
+
+.trophies {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin: 0 0 0.75rem;
+}
+
+.trophy {
+    max-width: 100%;
+    padding: 0.2rem 0.6rem;
+    border-radius: 1rem;
+    font-size: 0.8rem;
+    background: rgba(255, 197, 61, 0.25);
+    overflow-wrap: break-word;
+    overflow-wrap: anywhere;
+}
+
+@media only screen and (max-width: 640px) {
+    .status {
+        white-space: normal;
+        max-width: 7rem;
+        text-align: center;
+    }
+}

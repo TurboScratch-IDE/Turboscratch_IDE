@@ -39,6 +39,7 @@ import {
 import AccountButtons from '../tsc-community/account-button.jsx';
 import CollabButton from '../tsc-collab/collab-button.jsx';
 import ConsoleButton from '../tsc-console/console-button.jsx';
+import VersionsButton from '../tsc-versions/versions-button.jsx';
 import turboscratchLogo from './turboscratch-logo.svg';
 import {setPlayer} from '../../reducers/mode';
 import {
@@ -721,9 +722,9 @@ class MenuBar extends React.Component {
                                     <MenuSection>
                                         <MenuItem onClick={this.handleClickRestorePoints}>
                                             <FormattedMessage
-                                                defaultMessage="Restore points"
-                                                description="Menu bar item to manage restore points"
-                                                id="tw.menuBar.restorePoints"
+                                                defaultMessage="Versions (restore points)"
+                                                description="Menu bar item to open the version saver"
+                                                id="tsc.menuBar.versions"
                                             />
                                         </MenuItem>
                                     </MenuSection>
@@ -906,6 +907,13 @@ class MenuBar extends React.Component {
                             />
                         )}
                         {!this.props.isPlayerOnly && (
+                            <VersionsButton
+                                className={classNames(styles.menuBarItem, styles.hoverable)}
+                                labelClassName={styles.collapsibleLabel}
+                                onClick={this.props.onClickRestorePoints}
+                            />
+                        )}
+                        {!this.props.isPlayerOnly && (
                             <ConsoleButton
                                 className={classNames(styles.menuBarItem, styles.hoverable)}
                                 isFullScreen={this.props.isFullScreen}
@@ -916,6 +924,7 @@ class MenuBar extends React.Component {
                         {this.props.onClickAddonSettings && (
                             <div
                                 className={classNames(styles.menuBarItem, styles.hoverable)}
+                                title="Addons"
                                 onClick={this.props.onClickAddonSettings}
                             >
                                 <img
@@ -924,7 +933,7 @@ class MenuBar extends React.Component {
                                     width={20}
                                     height={20}
                                 />
-                                <span className={styles.collapsibleLabel}>
+                                <span className={classNames(styles.collapsibleLabel, styles.lessImportantLabel)}>
                                     <FormattedMessage
                                         defaultMessage="Addons"
                                         description="Button to open addon settings"
@@ -936,6 +945,7 @@ class MenuBar extends React.Component {
                         {this.props.onClickSettingsModal && (
                             <div
                                 className={classNames(styles.menuBarItem, styles.hoverable)}
+                                title="Advanced settings"
                                 onClick={this.props.onClickSettingsModal}
                             >
                                 <img
@@ -944,7 +954,7 @@ class MenuBar extends React.Component {
                                     width={20}
                                     height={20}
                                 />
-                                <span className={styles.collapsibleLabel}>
+                                <span className={classNames(styles.collapsibleLabel, styles.lessImportantLabel)}>
                                     <FormattedMessage
                                         defaultMessage="Advanced"
                                         description="Button to open advanced settings menu"

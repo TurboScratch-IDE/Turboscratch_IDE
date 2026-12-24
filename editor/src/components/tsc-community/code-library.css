@@ -1,0 +1,296 @@
+/* The code library, and shared code drawn as Scratch blocks. */
+
+.filters {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+    margin: 0.75rem 0 0.5rem;
+}
+
+.search {
+    flex: 1 1 12rem;
+}
+
+.select {
+    flex: 0 1 auto;
+}
+
+.top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.back {
+    margin-bottom: 0.5rem;
+}
+
+.item {
+    display: block;
+}
+
+.item-main {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.item-text {
+    flex: 1 1 14rem;
+    min-width: 0;
+}
+
+/* On a small screen the buttons go under each other instead of off the page. */
+.item-main .item-actions {
+    flex-shrink: 1;
+}
+
+.whole-description {
+    margin-top: 0.4rem;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.question {
+    margin: 0.6rem 0 0;
+    padding: 0.6rem 0.8rem;
+    border: 2px solid #ffab19;
+    border-radius: 0.6rem;
+    line-height: 1.4;
+}
+
+.question-buttons {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-top: 0.5rem;
+}
+
+.facts {
+    margin: 0.5rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.picture {
+    display: block;
+    max-width: 96px;
+    max-height: 96px;
+    margin-top: 0.5rem;
+}
+
+/* ---- choosing what to share ---- */
+
+.choices {
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+}
+
+.choice {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+}
+
+.script-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    max-height: 18rem;
+    margin: 0;
+    padding: 0.25rem;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.script-choice {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.5rem 0.6rem;
+    border-radius: 0.6rem;
+    border: 2px solid transparent;
+    background: rgba(128, 128, 128, 0.15);
+    cursor: pointer;
+}
+
+.script-chosen {
+    border-color: #0fbd8c;
+}
+
+.script-problem {
+    cursor: default;
+    opacity: 0.7;
+}
+
+.script-choice .script {
+    min-width: 0;
+    overflow: hidden;
+}
+
+/* ---- blocks ---- */
+
+.code {
+    max-height: 22rem;
+    margin-top: 0.6rem;
+    padding: 0.75rem;
+    overflow: auto;
+    border-radius: 0.6rem;
+    background: rgba(128, 128, 128, 0.15);
+}
+
+.script + .script {
+    margin-top: 1rem;
+}
+
+.line {
+    display: flex;
+    align-items: stretch;
+    width: max-content;
+    min-height: 1.75rem;
+    font-size: 0.78rem;
+    line-height: 1.35;
+}
+
+.bar {
+    flex: none;
+    width: 0.75rem;
+}
+
+.block {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    max-width: 34rem;
+    padding: 0.2rem 0.6rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 0.25rem;
+    color: white;
+    font-weight: bold;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.hat {
+    border-radius: 1rem 1rem 0.25rem 0.25rem;
+}
+
+/* The bottom of blocks like "forever". */
+.end {
+    min-height: 0;
+    height: 0.6rem;
+}
+
+.end-block {
+    width: 6rem;
+    border-radius: 0 0 0.25rem 0.25rem;
+}
+
+.comment {
+    align-self: center;
+    max-width: 20rem;
+    margin-left: 0.5rem;
+    padding: 0.1rem 0.5rem;
+    border-radius: 0.25rem;
+    background: #fef49c;
+    color: #575e75;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.slot,
+.reporter,
+.boolean {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    min-width: 1.5rem;
+    min-height: 1.2rem;
+    padding: 0 0.5rem;
+    border-radius: 1rem;
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.2);
+}
+
+.slot {
+    justify-content: center;
+    background: white;
+    color: #575e75;
+    font-weight: normal;
+}
+
+.text {
+    border-radius: 0.25rem;
+}
+
+.menu {
+    background: rgba(0, 0, 0, 0.18);
+    color: white;
+    font-weight: bold;
+}
+
+.boolean {
+    padding: 0 0.8rem;
+    border-radius: 0;
+    box-shadow: none;
+    clip-path: polygon(0.6rem 0, calc(100% - 0.6rem) 0, 100% 50%, calc(100% - 0.6rem) 100%, 0.6rem 100%, 0 50%);
+}
+
+.empty-slot {
+    background: rgba(0, 0, 0, 0.25);
+}
+
+.motion {
+    background: #4c97ff;
+}
+
+.looks {
+    background: #9966ff;
+}
+
+.sound {
+    background: #cf63cf;
+}
+
+.events {
+    background: #e6ac00;
+}
+
+.control {
+    background: #ec9c13;
+}
+
+.sensing {
+    background: #47a8d1;
+}
+
+.operators {
+    background: #46b946;
+}
+
+.variables {
+    background: #ff8c1a;
+}
+
+.lists {
+    background: #ff661a;
+}
+
+.custom {
+    background: #ff6680;
+}
+
+.extension {
+    background: #0fbd8c;
+}

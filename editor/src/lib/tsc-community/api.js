@@ -98,7 +98,7 @@ const api = {
     // Servers from before this existed answer 404.
     searchUsers: text => request('GET', `/api/users?search=${enc(text)}`),
 
-    projects: (offset = 0) => request('GET', `/api/projects?offset=${offset}`),
+    projects: (offset = 0, sort = 'new') => request('GET', `/api/projects?offset=${offset}&sort=${sort}`),
     project: id => request('GET', `/api/projects/${id}`),
     projectFile: id => request('GET', `/api/projects/${id}/file`),
     postProject: (title, description, sb3) => request('POST', '/api/projects', {
@@ -112,6 +112,13 @@ const api = {
         return request('PUT', `/api/projects/${id}`, body);
     },
     deleteProject: id => request('DELETE', `/api/projects/${id}`),
+
+    loves: () => request('GET', '/api/loves'),
+    love: id => request('POST', `/api/projects/${id}/love`),
+    unlove: id => request('DELETE', `/api/projects/${id}/love`),
+    report: (kind, target, reason) => request('POST', '/api/reports', {kind, target, reason}),
+    reports: () => request('GET', '/api/reports'),
+    finishReport: id => request('DELETE', `/api/reports/${id}`),
 
     friends: () => request('GET', '/api/friends'),
     addFriend: nickname => request('POST', '/api/friends/requests', {nickname}),
@@ -128,7 +135,36 @@ const api = {
     declineStudioInvite: inviteId => request('POST', `/api/studios/invites/${inviteId}/decline`),
     addToStudio: (id, projectId) => request('POST', `/api/studios/${id}/projects`, {projectId}),
     removeFromStudio: (id, projectId) => request('DELETE', `/api/studios/${id}/projects/${projectId}`),
-    removeStudioMember: (id, nickname) => request('DELETE', `/api/studios/${id}/members/${enc(nickname)}`)
+    removeStudioMember: (id, nickname) => request('DELETE', `/api/studios/${id}/members/${enc(nickname)}`),
+
+    // Game jams. Servers from before jams existed answer 404 to jams().
+    jams: () => request('GET', '/api/jams'),
+    moreJams: (list, offset) => request('GET', `/api/jams?list=${enc(list)}&offset=${offset}`),
+    jam: id => request('GET', `/api/jams/${id}`),
+    // {title, theme, rules, prizes: [{prize, secret}], startsAt (or null: now), endsAt}
+    createJam: jam => request('POST', '/api/jams', jam),
+    endJam: id => request('POST', `/api/jams/${id}/end`),
+    deleteJam: id => request('DELETE', `/api/jams/${id}`),
+    enterJam: (id, projectId) => request('PUT', `/api/jams/${id}/entry`, {projectId}),
+    leaveJam: id => request('DELETE', `/api/jams/${id}/entry`),
+    // {tested, stars, comment, version: the updatedAt of the project that was played}
+    reviewJamEntry: (id, entryId, review) => request('PUT', `/api/jams/${id}/entries/${entryId}/review`, review),
+    publishJam: (id, winners) => request('POST', `/api/jams/${id}/results`, {winners}),
+    sawJamWin: id => request('POST', `/api/jams/${id}/win-seen`),
+
+    // The code library (see code-share.js for what `code` looks like).
+    // Servers from before this existed answer 404.
+    // filters: search, category, kind, author, sort ('new' or 'top'), offset
+    codeItems: filters => request('GET', `/api/code?${Object.keys(filters)
+        .filter(name => filters[name])
+        .map(name => `${name}=${enc(filters[name])}`)
+        .join('&')}`),
+    codeItem: id => request('GET', `/api/code/${id}`),
+    codeData: id => request('GET', `/api/code/${id}/data`),
+    shareCode: item => request('POST', '/api/code', item),
+    updateCode: (id, changes) => request('PUT', `/api/code/${id}`, changes),
+    deleteCode: id => request('DELETE', `/api/code/${id}`),
+    codeUsed: id => request('POST', `/api/code/${id}/use`)
 };
 
 export {

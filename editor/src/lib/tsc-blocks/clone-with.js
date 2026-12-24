@@ -7,8 +7,8 @@
  */
 
 import Cast from 'scratch-vm/src/util/cast.js';
-// The compiler's list of built-in blocks that it runs through its "compatibility layer".
-import compatBlocks from 'scratch-vm/src/compiler/compat-blocks.js';
+import installCostumeRename from './clone-with-rename';
+import {addCommand} from './register';
 
 /**
  * The block's opcode. Saved in every project that uses the block, so never change it.
@@ -92,15 +92,8 @@ const createCloneWith = function (runtime, args, target) {
  * @param {VirtualMachine} vm the VM the editor uses
  */
 const installCloneWithBlock = function (vm) {
-    const runtime = vm.runtime;
-    runtime._primitives[CLONE_WITH_OPCODE] = (args, util) => createCloneWith(runtime, args, util.target);
-
-    // TurboWarp compiles scripts to JavaScript. The compiler only accepts blocks it knows,
-    // and without this a script using the block would quietly fall back to the slower
-    // interpreter. The list is shared by every VM on the page, so add the opcode once.
-    if (!compatBlocks.stacked.includes(CLONE_WITH_OPCODE)) {
-        compatBlocks.stacked.push(CLONE_WITH_OPCODE);
-    }
+    addCommand(vm, CLONE_WITH_OPCODE, (args, util) => createCloneWith(vm.runtime, args, util.target));
+    installCostumeRename(CLONE_WITH_OPCODE);
 };
 
 export {

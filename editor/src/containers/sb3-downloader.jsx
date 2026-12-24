@@ -10,6 +10,7 @@ import {setFileHandle} from '../reducers/tw';
 import {getIsShowingProject} from '../reducers/project-state';
 import log from '../lib/log';
 import {getShowSaveFilePicker} from '../lib/tw-file-system-access';
+import {startSavingVersion} from '../lib/tsc-versions/recorder';
 
 // from sb-file-uploader-hoc.jsx
 const getProjectTitleFromFilename = fileInputFilename => {
@@ -74,8 +75,11 @@ class SB3Downloader extends React.Component {
     }
     startedSaving () {
         this.props.onShowSavingAlert();
+        // Also kept in the version saver, but only once the file is really saved.
+        this.saveVersion = this.props.startSavingVersion();
     }
     finishedSaving () {
+        this.saveVersion();
         this.props.onProjectUnchanged();
         this.props.onShowSaveSuccessAlert();
         if (this.props.onSaveFinished) {
@@ -285,6 +289,7 @@ SB3Downloader.propTypes = {
     projectFilename: PropTypes.string,
     saveProjectSb3: PropTypes.func,
     saveProjectSb3Stream: PropTypes.func,
+    startSavingVersion: PropTypes.func,
     canSaveProject: PropTypes.bool,
     onSetFileHandle: PropTypes.func,
     onSetProjectTitle: PropTypes.func,
@@ -303,6 +308,7 @@ const mapStateToProps = state => ({
     fileHandle: state.scratchGui.tw.fileHandle,
     saveProjectSb3: state.scratchGui.vm.saveProjectSb3.bind(state.scratchGui.vm),
     saveProjectSb3Stream: state.scratchGui.vm.saveProjectSb3Stream.bind(state.scratchGui.vm),
+    startSavingVersion: () => startSavingVersion(state.scratchGui.vm, 'saved'),
     canSaveProject: getIsShowingProject(state.scratchGui.projectState.loadingState),
     projectFilename: getProjectFilename(state.scratchGui.projectTitle, projectTitleInitialState)
 });

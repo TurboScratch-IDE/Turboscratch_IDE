@@ -1,7 +1,7 @@
 /* eslint-disable react/jsx-no-bind, react/prop-types, no-alert, valid-jsdoc */
 import classNames from 'classnames';
 import PropTypes from 'prop-types';
-import React, {useCallback, useContext, useEffect, useRef, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import Modal from '../../containers/modal.jsx';
 import {api, getApiBase} from '../../lib/tsc-community/api';
 import {
@@ -16,126 +16,25 @@ import {
 import {
     forgetProjectLink,
     isNickname,
-    makeProfileLink,
-    makeProjectLink
+    makeProfileLink
 } from '../../lib/tsc-community/share-links';
+import {startSavingVersion} from '../../lib/tsc-versions/recorder';
+import {
+    useLoad,
+    useAction,
+    Avatar,
+    ErrorBox,
+    Loading,
+    LinkBoxContext,
+    CopyLinkButton,
+    ProjectCard,
+    ReportButton
+} from './community-ui.jsx';
+import CodeLibrary from './code-library.jsx';
+import Jams, {Trophies} from './jams.jsx';
+import Reports from './reports.jsx';
 import styles from './community-modal.css';
-
-const timeAgo = ms => {
-    const seconds = Math.max(1, Math.round((Date.now() - ms) / 1000));
-    if (seconds < 60) return 'just now';
-    const minutes = Math.round(seconds / 60);
-    if (minutes < 60) return `${minutes} min ago`;
-    const hours = Math.round(minutes / 60);
-    if (hours < 24) return `${hours} h ago`;
-    const days = Math.round(hours / 24);
-    if (days < 30) return `${days} d ago`;
-    return new Date(ms).toLocaleDateString();
-};
-
-/** Loads data with a function; returns {data, error, loading, reload}. */
-const useLoad = (load, deps) => {
-    const [result, setResult] = useState({data: null, error: null, loading: true});
-    const reload = useCallback(() => {
-        let cancelled = false;
-        setResult(r => Object.assign({}, r, {loading: true, error: null}));
-        load().then(
-            data => !cancelled && setResult({data, error: null, loading: false}),
-            error => !cancelled && setResult({data: null, error: error.message, loading: false})
-        );
-        return () => {
-            cancelled = true;
-        };
-    }, deps);
-    useEffect(reload, [reload]);
-    return Object.assign({reload}, result);
-};
-
-/** Runs an action, showing its error; returns a function to call. */
-const useAction = () => {
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState(null);
-    const run = async (fn, onDone) => {
-        setBusy(true);
-        setError(null);
-        try {
-            const result = await fn();
-            if (onDone) onDone(result);
-        } catch (e) {
-            setError(e.message);
-        } finally {
-            setBusy(false);
-        }
-    };
-    return {busy, error, run, setError};
-};
-
-const Avatar = ({name}) => {
-    // Same name, same colour, on every computer
-    let hash = 0;
-    for (const ch of String(name)) hash = ((hash * 31) + ch.charCodeAt(0)) >>> 0;
-    const colors = ['#ff6b6b', '#4dabf7', '#51cf66', '#fcc419', '#cc5de8', '#ff922b', '#22b8cf', '#f06595'];
-    return (
-        <span
-            className={styles.avatar}
-            style={{background: colors[hash % colors.length]}}
-        >
-            {String(name).charAt(0)
-                .toUpperCase()}
-        </span>
-    );
-};
-
-const ErrorBox = ({error}) => (error ? <div className={styles.error}>{error}</div> : null);
-
-const Loading = () => <div className={styles.empty}>{'Loading…'}</div>;
-
-// Shows a link in a box when copying it didn't work (see CopyLinkButton).
-const LinkBoxContext = React.createContext(() => {});
-
-/**
- * "Copy link": puts a share link on the clipboard. Copying can be blocked,
- * or missing on older browsers, and a prompt() box can't help then: the
- * desktop app has no real one. So the dialog shows the link in a box instead.
- */
-const CopyLinkButton = ({link, title}) => {
-    const showLinkBox = useContext(LinkBoxContext);
-    const [copied, setCopied] = useState(false);
-    const timer = useRef(null);
-    const mounted = useRef(true);
-    useEffect(() => () => {
-        mounted.current = false;
-        clearTimeout(timer.current);
-    }, []);
-    if (!link) return null;
-    const copy = () => {
-        const done = () => {
-            if (!mounted.current) return;
-            showLinkBox(null);
-            setCopied(true);
-            clearTimeout(timer.current);
-            timer.current = setTimeout(() => setCopied(false), 1500);
-        };
-        const showBox = () => {
-            if (mounted.current) showLinkBox(link);
-        };
-        try {
-            navigator.clipboard.writeText(link).then(done, showBox);
-        } catch (e) {
-            showBox();
-        }
-    };
-    return (
-        <button
-            type="button"
-            className={styles.secondaryButton}
-            title={title}
-            onClick={copy}
-        >
-            {copied ? 'Copied!' : 'Copy link'}
-        </button>
-    );
-};
+import social from './social.css';
 
 /** The link that couldn't be copied, selected, so copying it is one key press. */
 const LinkBox = ({link, onClose}) => {
@@ -171,46 +70,6 @@ const LinkBox = ({link, onClose}) => {
         </div>
     );
 };
-
-/** A posted project in a list, with "Open", "Copy link" and any other buttons. */
-const ProjectCard = ({project, children, onAuthor, onOpen}) => (
-    <li className={styles.card}>
-        <div className={styles.cardMain}>
-            <div className={styles.cardTitle}>{project.title}</div>
-            <div className={styles.cardMeta}>
-                {'by '}
-                {onAuthor ? (
-                    <button
-                        type="button"
-                        className={styles.linkButton}
-                        onClick={() => onAuthor(project.author)}
-                    >
-                        {project.author}
-                    </button>
-                ) : project.author}
-                {` · ${timeAgo(project.updatedAt)}`}
-                {project.addedBy && project.addedBy !== project.author ? ` · added by ${project.addedBy}` : ''}
-            </div>
-            {project.description && <div className={styles.cardDescription}>{project.description}</div>}
-        </div>
-        <div className={styles.cardActions}>
-            {onOpen && (
-                <button
-                    type="button"
-                    className={styles.secondaryButton}
-                    onClick={() => onOpen(project)}
-                >
-                    {'Open'}
-                </button>
-            )}
-            <CopyLinkButton
-                link={makeProjectLink(project.id)}
-                title="Copy a link that opens this project"
-            />
-            {children}
-        </div>
-    </li>
-);
 
 const projectCountText = count => {
     if (!count) return 'no projects yet';
@@ -514,10 +373,19 @@ const SignIn = ({startMode, onModeChange}) => {
 const Explore = ({me, searchText, onSearchTextChange, onOpen, onAuthor}) => {
     const [extra, setExtra] = useState([]);
     const [more, setMore] = useState(true);
-    const first = useLoad(() => api.projects(0), []);
+    // 'new' or 'loves'. Older servers don't know loves, and always give the newest.
+    const [sort, setSort] = useState('new');
+    const first = useLoad(() => api.projects(0, sort), [sort]);
     const projects = first.data ? first.data.projects.concat(extra) : [];
-    const loadMore = () => api.projects(projects.length).then(({projects: next}) => {
-        setExtra(extra.concat(next));
+    const countsLoves = projects.some(project => Number.isFinite(project.loves));
+    // Which list is on screen now: "Load more" may answer after it was switched.
+    const shownSort = useRef(sort);
+    shownSort.current = sort;
+    const loadMore = () => api.projects(projects.length, sort).then(({projects: next}) => {
+        if (shownSort.current !== sort) return;
+        // Someone may have posted meanwhile, which moves the list along.
+        const known = new Set(projects.map(project => project.id));
+        setExtra(extra.concat(next.filter(project => !known.has(project.id))));
         if (next.length === 0) setMore(false);
     });
     return (
@@ -533,7 +401,25 @@ const Explore = ({me, searchText, onSearchTextChange, onOpen, onAuthor}) => {
                 onTextChange={onSearchTextChange}
                 onProfile={onAuthor}
             />
-            <div className={styles.label}>{'Latest projects'}</div>
+            {countsLoves ? (
+                <div className={social.sort}>
+                    {[['new', 'Newest'], ['loves', 'Most loved']].map(([id, label]) => (
+                        <button
+                            key={id}
+                            type="button"
+                            className={sort === id ? social.sortActive : social.sortButton}
+                            aria-pressed={sort === id}
+                            onClick={() => {
+                                setExtra([]);
+                                setMore(true);
+                                setSort(id);
+                            }}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
+            ) : <div className={styles.label}>{'Latest projects'}</div>}
             <ErrorBox error={first.error} />
             {first.loading && !first.data && <Loading />}
             {first.data && projects.length === 0 && (
@@ -609,10 +495,13 @@ const Post = ({vm, projectTitle, openProject, onPosted}) => {
     const {busy, error, run} = useAction();
 
     const send = asNew => run(async () => {
+        // Also kept in the version saver ("You posted the project"), once it's really posted.
+        const saveVersion = startSavingVersion(vm, 'posted');
         const sb3 = await vm.saveProjectSb3('arraybuffer');
         const result = (openProject && !asNew) ?
             await api.updateProject(openProject.id, title.trim(), description, sb3) :
             await api.postProject(title.trim(), description, sb3);
+        saveVersion();
         return result.project;
     }, project => {
         setAccountState({openProject: {id: project.id, title: project.title, description: project.description}});
@@ -1174,6 +1063,13 @@ const Profile = ({nickname, me, onOpen, onBack}) => {
                         {'Add friend'}
                     </button>
                 )}
+                {me && profile.data && me.nickname.toLowerCase() !== name.toLowerCase() && (
+                    <ReportButton
+                        kind="user"
+                        target={name}
+                        me={me}
+                    />
+                )}
             </div>
             <ErrorBox error={profile.error || error} />
             {notice && <div className={styles.success}>{notice}</div>}
@@ -1183,6 +1079,7 @@ const Profile = ({nickname, me, onOpen, onBack}) => {
                         `${profile.data.friendCount} friends`}
                 </p>
             )}
+            {profile.data && <Trophies trophies={profile.data.trophies} />}
             <ul className={styles.list}>
                 {(profile.data ? profile.data.projects : []).map(project => (
                     <ProjectCard
@@ -1203,16 +1100,24 @@ const Profile = ({nickname, me, onOpen, onBack}) => {
 
 const NAV = [
     {id: 'explore', label: 'Explore'},
+    {id: 'code', label: 'Code'},
+    {id: 'jams', label: 'Jams'},
     {id: 'mine', label: 'My projects', account: true},
     {id: 'post', label: 'Post', account: true},
     {id: 'friends', label: 'Friends', account: true},
-    {id: 'studios', label: 'Studios', account: true}
+    {id: 'studios', label: 'Studios', account: true},
+    // Only for the owners of the server.
+    {id: 'reports', label: 'Reports', account: true, admin: true}
 ];
 
 const CommunityModal = ({vm, projectTitle, projectReady, otherProjectOpen, onClose, onSetProjectTitle}) => {
     const account = useAccount();
     const [view, setView] = useState(account.view || 'explore');
     const [studioId, setStudioId] = useState(null);
+    // The jam to open first (from a report).
+    const [firstJam, setFirstJam] = useState(null);
+    // The shared code to show first (from a report).
+    const [firstCode, setFirstCode] = useState(null);
     // A share link (?tsc_user=) opens the dialog on someone's profile.
     const [profile, setProfile] = useState(account.profile || null);
     const [openError, setOpenError] = useState(account.linkProblem || null);
@@ -1329,6 +1234,8 @@ const CommunityModal = ({vm, projectTitle, projectReady, otherProjectOpen, onClo
         setView(next);
         setProfile(null);
         setStudioId(null);
+        setFirstJam(null);
+        setFirstCode(null);
         setLinkBox(null);
     };
     const showProfile = nickname => {
@@ -1358,6 +1265,39 @@ const CommunityModal = ({vm, projectTitle, projectReady, otherProjectOpen, onClo
                 me={me}
                 onOpen={openProject}
                 onBack={() => setProfile(null)}
+            />
+        );
+    } else if (view === 'reports' && me.isAdmin) {
+        body = (
+            <Reports
+                onCode={id => {
+                    go('code');
+                    setFirstCode(id);
+                }}
+                onJam={id => {
+                    go('jams');
+                    setFirstJam(id);
+                }}
+                onPerson={showProfile}
+                onProject={openProject}
+            />
+        );
+    } else if (view === 'code') {
+        body = (
+            <CodeLibrary
+                firstItem={firstCode}
+                me={me}
+                vm={vm}
+                onAuthor={showProfile}
+            />
+        );
+    } else if (view === 'jams') {
+        body = (
+            <Jams
+                firstJam={firstJam}
+                me={me}
+                onAuthor={showProfile}
+                onOpen={openProject}
             />
         );
     } else if (view === 'studios' && studioId) {
@@ -1416,7 +1356,7 @@ const CommunityModal = ({vm, projectTitle, projectReady, otherProjectOpen, onClo
         >
             <div className={styles.layout}>
                 <nav className={styles.nav}>
-                    {NAV.map(item => (
+                    {NAV.filter(item => !item.admin || (me && me.isAdmin)).map(item => (
                         <button
                             key={item.id}
                             type="button"

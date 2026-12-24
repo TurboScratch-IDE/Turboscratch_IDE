@@ -209,10 +209,43 @@ are only found by their whole nickname). **Copy link** on a person or a project
 gives you a link to send to friends: a project link opens the project in the
 editor right away.
 
+Click the heart on a project to say you love it; Explore can sort by **Most
+loved**.
+
+### Code library
+
+**Code** (in the same window) has scripts and whole sprites people share.
+**Look inside** shows the blocks, **Add** puts them in your project: scripts go
+to the selected sprite, with the variables, lists, messages and My Blocks they
+need. Sign in to share your own code, and to change or delete it later. Code
+that needs an extension from another website can't be shared.
+
+### Jams
+
+Anyone can look at **Jams**; sign in to join. Someone makes a jam with a theme,
+an end time and prizes for 1st, 2nd and 3rd place. Others make a game, post it
+and enter it. When the time is over, the owner of the jam plays the games,
+gives stars and picks the winners. Prizes are for fun, never money. A prize can
+have a secret message only its winner sees, and winners get a trophy on their
+profile. Results can't be changed afterwards.
+
+### For the owner of the server
+
+- **Reports:** people can report projects, code, jams and profiles. Set
+  `ADMIN_NICKNAMES` to your own nickname (several: separated by commas) and
+  restart: these accounts get a **Reports** page, and can delete any project,
+  code or jam. Create the account first: names in this setting can't be
+  signed up any more, so nobody else can take them.
+- **Space:** shared code can use 60 MB in total (`TOTAL_CODE_STORAGE_MB`) and
+  10 MB per person (`USER_CODE_QUOTA_MB`), next to 400 MB for posted projects
+  (`TOTAL_PROJECT_STORAGE_MB`).
+
+### Passwords and storage
+
 Passwords are never stored: the server keeps only a salted scrypt hash. Sign-in
 attempts are rate-limited. There's no email, so a forgotten password can't be
-reset yet, and there are no moderation or report tools yet. Keep that in mind
-before inviting people you don't know.
+reset yet. Nobody checks what people post before others see it, so look at the
+reports now and then, especially when people you don't know use your server.
 
 Accounts live on the TurboScratch server. On your computer they're stored in
 `collab-server/data/community.sqlite`. Online they need a PostgreSQL database
@@ -302,23 +335,52 @@ Earlier versions had an AI helper called Ada next to the console. The editor no
 longer has her, so a server doesn't need an AI key. Her server side is still in
 `collab-server/ai/` and stays switched off without one.
 
-## Our own blocks and platypus
+## Version saver
 
-- **create clone of [ ] with costume [ ] at x: ( ) y: ( )** (Control): makes a
-  clone and gives it a costume and a place at once, so its "when I start as a
-  clone" scripts already see them. The costume can be a name or a number.
-  Projects that use this block only open in TurboScratch IDE.
-- New projects start with our platypus. It has two costumes and its own sound,
-  and it's the first item in the sprite, costume and sound libraries. It's
-  built in, so it also works offline. `node scripts/make-platypus-sound.js` in
-  `editor/` makes the sound again.
+Did something go wrong, like deleting a sprite? Click **Versions** in the menu
+bar. You see every saved version of your project (1.1, 1.2 … 1.12) with a
+picture and what changed. Click one, and your project goes back to how it was
+then. What you have now is saved first, so you can always undo it.
+
+Versions are saved every 5 minutes (you can change this), when you save or
+post, and right before you delete a sprite, costume, sound, variable or many
+blocks. **Save a version now** saves one with your own note. Old automatic
+versions are thinned out over time; the ones you made yourself stay.
+
+In a room, going back changes the project for everyone. Versions are only kept
+in your browser on this computer, so also save your project to a file.
+
+## Extra blocks and the platypus
+
+TurboScratch IDE has blocks many people wanted in Scratch:
+
+| Category | Blocks |
+| --- | --- |
+| Control | **create clone of [ ] with costume [ ] at x: ( ) y: ( )** (its "when I start as a clone" scripts already see the costume and place), **if / else if / else**, **wait until < > or ( ) seconds**, **for each**, **delete all clones of**, **number of clones of** |
+| Operators | **>=**, **<=**, **!=**, **keep ( ) between ( ) and ( )**, **( ) to the power of ( )**, **replace**, **letters ( ) to ( ) of**, **if < > then [ ] else [ ]** as a value |
+| Looks | **go in front of [sprite]**, **layer** |
+
+Projects that use them (all except "for each") only work in TurboScratch IDE,
+not in Scratch, TurboWarp or the TurboWarp Packager. In a room, everybody
+needs an editor that has them.
+
+For developers: the server checks shared code against a list of all blocks.
+After adding or changing a block, make that list again (a test fails if you
+forget): `node --import ./test/register-hooks.mjs scripts/make-code-check.mjs`
+in `editor/`.
+
+New projects start with our platypus. It has two costumes and its own sound,
+and it's the first item in the sprite, costume and sound libraries. It's built
+in, so it also works offline. `node scripts/make-platypus-sound.js` in
+`editor/` makes the sound again.
 
 ## Folders
 
 | Folder | What's inside |
 | --- | --- |
 | `editor/src/lib/tsc-blocks/` | Our own blocks |
-| `editor/src/lib/tsc-community/`, `editor/src/components/tsc-community/` | Accounts, Explore, share links, friends and studios |
+| `editor/src/lib/tsc-versions/`, `editor/src/components/tsc-versions/` | The version saver |
+| `editor/src/lib/tsc-community/`, `editor/src/components/tsc-community/` | Accounts, Explore, share links, code library, jams, friends and studios |
 | `android/` | The Android app: opens the website's editor full screen through Chrome |
 | `editor/` | The editor: TurboWarp's `scratch-gui` plus TurboScratch changes |
 | `editor/src/lib/tsc-collab/` | Collaboration engine (session, VM sync, ID-preserving project export) |

@@ -285,6 +285,11 @@ const looks = function (isInitialSetup, isStage, targetId, costumeName, backdrop
                     </shadow>
                 </value>
             </block>
+            <block id="${targetId}_goinfrontof" type="looks_go_in_front_of">
+                <value name="TO">
+                    <shadow type="looks_go_in_front_of_menu"/>
+                </value>
+            </block>
         `}
         ${isStage ? `
             <block id="backdropnumbername" type="looks_backdropnumbername"/>
@@ -292,6 +297,7 @@ const looks = function (isInitialSetup, isStage, targetId, costumeName, backdrop
             <block id="${targetId}_costumenumbername" type="looks_costumenumbername"/>
             <block id="backdropnumbername" type="looks_backdropnumbername"/>
             <block id="${targetId}_size" type="looks_size"/>
+            <block type="looks_layer"/>
         `}
         ${categorySeparator}
     </category>
@@ -420,6 +426,20 @@ const control = function (isInitialSetup, isStage, targetId, cloneCostumeName, c
                 </value>
             </block>
     `;
+    // Our own blocks about all clones of a sprite. The ids have the target in them because the
+    // stage's clone menu has no "myself", which the palette would keep from a sprite otherwise.
+    const allClones = `
+            <block id="${targetId}_deleteclonesof" type="control_delete_clones_of">
+                <value name="CLONE_OPTION">
+                    <shadow type="control_create_clone_of_menu"/>
+                </value>
+            </block>
+            <block id="${targetId}_numberofclonesof" type="control_number_of_clones_of">
+                <value name="CLONE_OPTION">
+                    <shadow type="control_create_clone_of_menu"/>
+                </value>
+            </block>
+    `;
     // Note: the category's secondaryColour matches up with the blocks' tertiary color, both used for border color.
     return `
     <category
@@ -446,9 +466,24 @@ const control = function (isInitialSetup, isStage, targetId, cloneCostumeName, c
         ${blockSeparator}
         <block type="control_if"/>
         <block type="control_if_else"/>
+        <block type="control_if_else_if_else"/>
         <block id="wait_until" type="control_wait_until"/>
+        <block type="control_wait_until_or_seconds">
+            <value name="DURATION">
+                <shadow type="math_positive_number">
+                    <field name="NUM">1</field>
+                </shadow>
+            </value>
+        </block>
         <block id="repeat_until" type="control_repeat_until"/>
         <block id="while" type="control_while"/>
+        <block type="control_for_each">
+            <value name="VALUE">
+                <shadow type="math_whole_number">
+                    <field name="NUM">10</field>
+                </shadow>
+            </value>
+        </block>
         ${blockSeparator}
         <block type="control_stop"/>
         ${blockSeparator}
@@ -459,6 +494,7 @@ const control = function (isInitialSetup, isStage, targetId, cloneCostumeName, c
                 </value>
             </block>
             ${createCloneWith}
+            ${allClones}
         ` : `
             <block type="control_start_as_clone"/>
             <block type="control_create_clone_of">
@@ -468,6 +504,7 @@ const control = function (isInitialSetup, isStage, targetId, cloneCostumeName, c
             </block>
             ${createCloneWith}
             <block type="control_delete_this_clone"/>
+            ${allClones}
         `}
         ${categorySeparator}
     </category>
@@ -559,6 +596,23 @@ const operators = function (isInitialSetup, isStage, targetId, colors) {
     const apple = translate('OPERATORS_JOIN_APPLE', 'apple');
     const banana = translate('OPERATORS_JOIN_BANANA', 'banana');
     const letter = translate('OPERATORS_LETTEROF_APPLE', 'a');
+    const yes = translate('TSC_OPERATORS_IFTHENELSE_YES', 'yes');
+    const no = translate('TSC_OPERATORS_IFTHENELSE_NO', 'no');
+    // Our own "<=", ">=" and "!=", which look like Scratch's "<", ">" and "=".
+    const compare = opcode => `
+        <block type="${opcode}">
+            <value name="OPERAND1">
+                <shadow type="text">
+                    <field name="TEXT"/>
+                </shadow>
+            </value>
+            <value name="OPERAND2">
+                <shadow type="text">
+                    <field name="TEXT">50</field>
+                </shadow>
+            </value>
+        </block>
+    `;
     // Note: the category's secondaryColour matches up with the blocks' tertiary color, both used for border color.
     return `
     <category
@@ -664,6 +718,9 @@ const operators = function (isInitialSetup, isStage, targetId, colors) {
                 </shadow>
             </value>
         </block>
+        ${compare('operator_greater_or_equal')}
+        ${compare('operator_less_or_equal')}
+        ${compare('operator_not_equal')}
         ${blockSeparator}
         <block type="operator_and"/>
         <block type="operator_or"/>
@@ -713,6 +770,52 @@ const operators = function (isInitialSetup, isStage, targetId, colors) {
                 </shadow>
               </value>
             </block>
+            <block type="operator_letters_of">
+                <value name="FROM">
+                    <shadow type="math_whole_number">
+                        <field name="NUM">1</field>
+                    </shadow>
+                </value>
+                <value name="TO">
+                    <shadow type="math_whole_number">
+                        <field name="NUM">3</field>
+                    </shadow>
+                </value>
+                <value name="STRING">
+                    <shadow type="text">
+                        <field name="TEXT">${apple}</field>
+                    </shadow>
+                </value>
+            </block>
+            <block type="operator_replace_text">
+                <value name="FIND">
+                    <shadow type="text">
+                        <field name="TEXT">${letter}</field>
+                    </shadow>
+                </value>
+                <value name="REPLACEMENT">
+                    <shadow type="text">
+                        <field name="TEXT">o</field>
+                    </shadow>
+                </value>
+                <value name="TEXT">
+                    <shadow type="text">
+                        <field name="TEXT">${apple}</field>
+                    </shadow>
+                </value>
+            </block>
+            <block type="operator_if_then_else">
+                <value name="THEN">
+                    <shadow type="text">
+                        <field name="TEXT">${yes}</field>
+                    </shadow>
+                </value>
+                <value name="ELSE">
+                    <shadow type="text">
+                        <field name="TEXT">${no}</field>
+                    </shadow>
+                </value>
+            </block>
         `}
         ${blockSeparator}
         <block type="operator_mod">
@@ -731,6 +834,35 @@ const operators = function (isInitialSetup, isStage, targetId, colors) {
             <value name="NUM">
                 <shadow type="math_number">
                     <field name="NUM"/>
+                </shadow>
+            </value>
+        </block>
+        <block type="operator_keep_between">
+            <value name="NUM">
+                <shadow type="math_number">
+                    <field name="NUM"/>
+                </shadow>
+            </value>
+            <value name="FROM">
+                <shadow type="math_number">
+                    <field name="NUM">0</field>
+                </shadow>
+            </value>
+            <value name="TO">
+                <shadow type="math_number">
+                    <field name="NUM">100</field>
+                </shadow>
+            </value>
+        </block>
+        <block type="operator_power">
+            <value name="NUM1">
+                <shadow type="math_number">
+                    <field name="NUM">2</field>
+                </shadow>
+            </value>
+            <value name="NUM2">
+                <shadow type="math_number">
+                    <field name="NUM">3</field>
                 </shadow>
             </value>
         </block>
